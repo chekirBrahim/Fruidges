@@ -77,9 +77,18 @@ Les fichiers déjà téléchargés ne peuvent pas être révoqués rétroactivem
   fournisseurs, importateurs et distributeurs ; aucun public choisi par un vendeur.
 - Popup produit administrateur : cases à cocher des rôles destinataires,
   enregistrement et retour au public par défaut.
+- Onglet Admin Control : l’administrateur choisit un rôle et une organisation
+  active pour gérer ses offres, importer des brouillons, acheter et suivre les
+  commandes. Les RPC vérifient l’admin et l’appartenance représentée ; les
+  commandes et changements sont attribués à l’identité admin et audités.
+- Les photos Admin Control sont limitées au rôle et à l’organisation actifs ;
+  les anciennes politiques Storage d’accès admin générique sont remplacées.
 - Libellés anglais/arabe adaptés. Liste, miniatures, popup et pagination conservées.
 - Les helpers des fonctions admin-create-user et admin-organizations reconnaissent
   les nouveaux rôles ; ces fonctions devront être redéployées.
+- [Préparé et testé localement] SQL 16-admin-control.sql : journal d’audit,
+  opérations RPC produit/import/commande, attribution admin et politiques
+  Storage représentées. Non appliqué à Supabase.
 
 Les fichiers historiques SQL 01 à 11 restent inchangés : ce sont des étapes
 antérieures, pas des instructions à réexécuter pour cette évolution.
@@ -92,6 +101,8 @@ brouillons, propriétaire, administrateur, comptes suspendus et anonyme.
 exception multirôle admin, retrait d’exception, refus de modification par vendeur.
 [Réussi localement] Suite de non-régression (session, annuaire, catalogue, import,
 photos, documents et tests SQL existants).
+[Réussi localement] Tests Admin Control : sélection rôle/organisation, panier
+isolé par organisation, retry idempotent, anglais/arabe RTL et RPC/RLS PGlite.
 [À effectuer] Recette visuelle desktop/mobile en anglais et arabe après migration.
 [À effectuer] Tests API avec de vrais comptes JWT sur le projet Supabase :
 deux fournisseurs, deux importateurs, deux distributeurs, HORECA et admin.
@@ -105,12 +116,17 @@ l’environnement hébergé. Aucune migration distante n’a été appliquée pa
 1) Exécuter uniquement le SQL 12 d’inventaire. Vérifier le résultat ensemble.
 2) Préparer la sauvegarde ; prévoir une courte interruption de l’application.
 3) Exécuter uniquement le SQL 13 validé. La transaction doit réussir entièrement.
-4) Redéployer admin-create-user, vérifier le résultat.
-5) Redéployer admin-organizations, vérifier le résultat.
-6) Reconstruire/redémarrer le frontend et actualiser le navigateur.
-7) Reconnexion des utilisateurs afin de charger leurs nouveaux rôles.
-8) Recette par rôle, puis validation du propriétaire.
-9) Déploiement GitHub/Vercel lorsque la recette est validée et la cible confirmée.
+4) Exécuter le SQL 14 de workflow commandes s’il n’est pas déjà installé ;
+   vérifier les tables, politiques et RPC avant de continuer.
+5) Exécuter uniquement le SQL 15 de correction des réservations ; vérifier.
+6) Exécuter uniquement le SQL 16 Admin Control ; vérifier l’audit, les RPC,
+   les contrôles d’appartenance et les politiques Storage.
+7) Redéployer admin-create-user, vérifier le résultat.
+8) Redéployer admin-organizations, vérifier le résultat.
+9) Reconstruire/redémarrer le frontend et actualiser le navigateur.
+10) Reconnexion des utilisateurs afin de charger leurs nouveaux rôles.
+11) Recette par rôle, puis validation du propriétaire.
+12) Déploiement GitHub/Vercel lorsque la recette est validée et la cible confirmée.
 
 Ne pas déployer le nouveau frontend seul sur l’ancien schéma : il attend les
 nouveaux rôles et les colonnes audience_roles / audience_override.
@@ -123,6 +139,9 @@ Une erreur pendant SQL 13 annule sa transaction. Après réussite, un retour au
 seul ancien frontend n’est pas compatible avec les nouveaux rôles. Préférer une
 correction en avant ; tout retour de base doit utiliser la sauvegarde et tenir
 compte des comptes, produits et exceptions créés depuis la migration.
+Les SQL 14 à 16 doivent également être sauvegardés et évalués séparément ; le
+retour Vercel ne défait pas les commandes, réservations, audits ou changements
+de Storage. Aucune de ces migrations n’a été appliquée par l’agent.
 
 Le workflow expédition, contrôle qualité, FEFO et précommande n’est pas ajouté
 par cette évolution : la validation porte sur les rôles et la visibilité.

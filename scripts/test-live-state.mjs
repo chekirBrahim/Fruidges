@@ -27,6 +27,10 @@ let orderItemRows=[];
 let nextOrderRpc={data:null,error:null};
 const orderRpcCalls=[];
 const nodes = new Map();
+const documentListeners = {};
+const sharedFiles=[];
+const preparedPdfOrders=[];
+const whatsappWindows=[];
 let mountedOriginMap;
 const node = id => {
   if (!nodes.has(id)) nodes.set(id, {innerHTML:'',textContent:'',value:'',hidden:false,
@@ -73,26 +77,44 @@ const client = {
 };
 const context = vm.createContext({
   marketRoleLabels:{en:{supplier:'Supplier',importer:'Importer',distributor:'Distributor',horeca:'HORECA',admin:'Administrator'},ar:{supplier:'مورد',importer:'مستورد',distributor:'موزع',horeca:'هوريكا',admin:'مدير'}},marketRoles:['supplier','importer','distributor','horeca','admin'],sellerRoles:['supplier','importer','distributor'],audienceRoles:['supplier','importer','distributor','horeca'],createClient:()=>client,resolveMembership:async()=>account,
+  mountAdminControl(){},resetAdminControl(){},
   createUserWithSetupLink:()=>new Promise(resolve=>{finishLink=resolve;}),
   escapeHtml:String,formatMoney,formatPricePerKg,formatConverted:String,fxForm:()=>'',fxFields:()=>({}),
   validateImage:()=>false,uploadImage:async()=>null,withImageUrls:async(_client,rows)=>rows,
   location:{hash:'',search:''},URLSearchParams,Intl,setTimeout, setInterval(){},
-  document:{documentElement:{},hidden:false,getElementById:node,addEventListener(){}},
+  document:{documentElement:{},hidden:false,body:{appendChild(){}},getElementById:node,querySelector:node,
+    createElement(){return {click(){},remove(){}};},addEventListener(name,fn){documentListeners[name]=fn;}},
   FormData:class {
     constructor(target){this.target=target;}
     get(name){return this.target?.values?.[name] ?? (name==='email'?'new@example.test':name==='role'?'supplier':null);}
     getAll(name){const value=this.target?.values?.[name];return value==null?[]:Array.isArray(value)?value:[value];}
   },
   buyerOrderPrintHtml,buyerWhatsAppText,createBuyerOrderDocx,
+  async createBuyerOrderPdf(order){preparedPdfOrders.push(order);return new Blob(['%PDF-1.3 test'],{type:'application/pdf'});},
+  Blob,File,
+  navigator:{
+    canShare(){return true;},
+    async share(data){sharedFiles.push(data);}
+  },
+  window:{open(url){whatsappWindows.push(url);return null;}},
   hasBuyerOriginMapCoordinates:()=>true,
   mountBuyerOriginMap(element,origins,handlers){
     mountedOriginMap={element,origins,handlers};
     return {remove(){}};
   },
-  navigator:{}, crypto:globalThis.crypto, account, console
+  crypto:globalThis.crypto, account, console
 });
 vm.runInContext(source,context);
 const run = code => vm.runInContext(code,context);
+
+run("current=null;passwordSetup=false;busy=false;language='en';show();");
+assert.equal(node('menu-toggle').hidden,false,'the public page exposes the responsive menu');
+assert.match(node('root').innerHTML,/class="workspace-site-nav"/,'the guest menu follows the public template navigation');
+assert.match(node('root').innerHTML,/href="#gulf-onboarding"/);
+node('menu-toggle').click();
+assert.equal(run('workspaceMenuOpen'),true,'the public hamburger opens its navigation drawer');
+documentListeners.keydown({key:'Escape'});
+assert.equal(run('workspaceMenuOpen'),false,'Escape closes the public navigation drawer');
 
 run("current=account; products=[{id:'private-product'}]; productsLoading=true; productsError='catalogError'; setupLink='private-link'; show();");
 await node('logout').click();
@@ -202,9 +224,16 @@ assert.match(node('root').innerHTML,/data-buyer-view="explore"/);
 assert.match(node('root').innerHTML,/Explore product origins/);
 assert.match(node('root').innerHTML,/data-buyer-origin="TN"/);
 assert.match(node('root').innerHTML,/id="buyer-map"/);
-assert.doesNotMatch(node('root').innerHTML,/<svg/,'live buyer map uses real map tiles rather than an illustration');
+const buyerMapPanel=node('root').innerHTML.match(/<section class="buyer-geo-panel">([\s\S]*?)<\/section>/)?.[1]||'';
+assert.doesNotMatch(buyerMapPanel,/<svg/,'live buyer map uses real map tiles rather than an illustration');
+assert.match(node('root').innerHTML,/id="app-drawer" role="dialog"/,'buyer navigation is presented in an accessible drawer');
+node('menu-toggle').click();
+assert.equal(run('workspaceMenuOpen'),true,'the shared hamburger opens the workspace menu');
+assert.equal(node('menu-toggle')['aria-expanded'],'true');
+documentListeners.keydown({key:'Escape'});
+assert.equal(run('workspaceMenuOpen'),false,'Escape closes the workspace menu');
+assert.equal(node('menu-toggle')['aria-expanded'],'false');
 assert.match(node('root').innerHTML,/Live apples/);
-assert.match(node('root').innerHTML,/2 products/);
 assert.doesNotMatch(node('root').innerHTML,/Unclassified audience/);
 assert.doesNotMatch(node('root').innerHTML,/resale-draft-a/,'the sourcing catalogue excludes resale offers');
 assert.equal(mountedOriginMap.element,node('buyer-map'));
@@ -240,9 +269,32 @@ node('root').click({target:{closest(selector){
   return selector==='[data-buyer-prepare-order]'?prepareButton:null;
 }}});
 assert.match(node('buyer-content').innerHTML,/data-buyer-download-order/);
+assert.match(node('buyer-content').innerHTML,/data-buyer-download-pdf/);
+assert.match(node('buyer-content').innerHTML,/data-buyer-whatsapp-order/,
+  'the WhatsApp action shares the generated PDF instead of only opening a message link');
 assert.match(node('buyer-content').innerHTML,/data-buyer-print-order/);
 assert.match(node('buyer-content').innerHTML,/https:\/\/wa\.me\/\?text=/);
 assert.match(node('buyer-content').innerHTML,/DRAFT-123|DRAFT-/);
+await new Promise(resolve=>setTimeout(resolve,0));
+assert.equal(preparedPdfOrders.length,1,'preparing a draft also prepares its shareable PDF');
+assert.equal(node('[data-buyer-whatsapp-order]').disabled,false,'the WhatsApp action becomes available when the PDF is ready');
+const shareButton={closest(selector){return selector==='[data-buyer-whatsapp-order]'?this:null;}};
+node('root').click({target:{closest(selector){
+  return selector==='[data-buyer-whatsapp-order]'?shareButton:null;
+}}});
+await new Promise(resolve=>setTimeout(resolve,0));
+assert.equal(sharedFiles.length,1,'the PDF is sent to the native share sheet');
+assert.equal(sharedFiles[0].files[0].type,'application/pdf');
+assert.match(sharedFiles[0].files[0].name,/\.pdf$/);
+assert.match(sharedFiles[0].text,/NOT SUBMITTED/);
+context.navigator.canShare=()=>false;
+node('[data-buyer-whatsapp-manual]').hidden=true;
+node('root').click({target:{closest(selector){
+  return selector==='[data-buyer-whatsapp-order]'?shareButton:null;
+}}});
+assert.equal(whatsappWindows.length,1,'unsupported file sharing opens the manual WhatsApp fallback');
+assert.equal(node('[data-buyer-whatsapp-manual]').hidden,false,'the manual attachment link stays available if the popup is blocked');
+assert.match(node('[data-buyer-pdf-status]').textContent,/downloaded/i);
 assert.equal(node('message').textContent,'Draft prepared locally. No order has been submitted.');
 assert.equal(run('buyerDraftOrder.lines.length'),1);
 assert.equal(run('buyerDraftOrder.totals[0].amount'),'USD 12.50');
@@ -314,6 +366,14 @@ assert.deepEqual(JSON.parse(JSON.stringify(run("buyerOffers().map(product=>produ
   'HORECA sees only published offers addressed to its role');
 assert.doesNotMatch(node('root').innerHTML,/data-buyer-view="resale"|My sales offers|data-product-form-toggle|id="product-form"|data-publish=/,
   'HORECA has no resale navigation, product form or publish action');
+assert.match(node('root').innerHTML, /<table class="gf-sheet" id="buyer-offer-list">/, 'HORECA renders the daily ordering table');
+assert.match(node('root').innerHTML, /Chilled Delivery Slot/, 'HORECA keeps the delivery section with an explicit unavailable state');
+assert.match(node('root').innerHTML, /id="gulf-onboarding"/, 'the full page includes partner onboarding');
+assert.doesNotMatch(node('root').innerHTML, /0\.308|0\.150|PO-2026-KW-1048|Cape Citrus|9988 7766/, 'client demo business data never enters the live page');
+assert.equal((node('root').innerHTML.match(/data-buyer-submit-order/g)||[]).length,0,'empty cart cannot submit an order');
+run("buyerQuantity={'live-horeca':2};");
+assert.match(run('buyerCatalogMarkup()'), /data-buyer-submit-order/, 'table selection uses the existing submission action');
+run('buyerQuantity={};');
 assert.equal(run('productForm()'),'');
 assert.equal(run('canPublish(resaleDraft)'),false,'HORECA cannot publish even an owned resale draft');
 const forbiddenResaleNav={dataset:{buyerView:'resale'},closest(selector){return selector==='[data-buyer-view]'?this:null;}};

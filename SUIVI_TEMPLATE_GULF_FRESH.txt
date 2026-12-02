@@ -1,0 +1,42 @@
+FRUIDGES — INTEGRATION VISUELLE GULF FRESH
+Date : 2026-12-01
+Branche : codex/nouveau-template
+Reference : gulf_fresh_wholesale_co_b2b_platform.html
+
+Modifications de cette intervention
+1. Reprise du logo feuille SVG, de la marque bilingue et du header de la reference.
+2. Identite connectee dans le header commun : role serveur, nom Auth ou email si le nom manque.
+3. Palette exacte brand-800 #0b6623 / brand-900 #064e1b, fond slate-50,
+   boutons ambre, typographies Inter/Cairo, bordures et proportions des cartes.
+4. Hero a motif de points et composition deux colonnes ; carte blanche a droite.
+5. Catalogue, fiches, commandes, formulaires, dialogues et Admin Control harmonises.
+6. Dans le hero acheteur, synthese issue exclusivement des offres et origines accessibles.
+   Les etats chargement/erreur sont explicites. Aucun taux ou MOQ ajoute.
+7. Conservation de la suppression de la carte HORECA deja presente dans le code.
+8. Le lien vers la demonstration historique est masque dans l'application connectee.
+   Les fichiers de reference et de demonstration ne sont pas modifies.
+
+Sources de donnees
+- Identite : utilisateur Supabase Auth ; role : fruidges_memberships.
+- Catalogue et synthese : produits deja charges avec les restrictions existantes.
+- Entreprises, commandes et Admin Control : services existants inchanges.
+- Libelles et branding sont des textes d'interface, pas des donnees commerciales simulees.
+
+Differences intentionnelles avec le fichier de demonstration
+- Marque Fruidges conservee, au lieu de Gulf Fresh Wholesale Co.
+- Pas de pays, entreprises, photos, contacts, prix ou numeros de commande fictifs.
+- Pas de taux fixe 0.308, frais fixes 0.150, MOQ 2000 kg, terminal Shuwaikh,
+  compte a rebours ou marges inventes. Ces fonctions ne sont pas ajoutees.
+- Pas de formulaire contact inactif, ni de liens marketing sans destination.
+- Pas de selecteur permettant a un utilisateur de changer ses permissions.
+  Le selecteur administrateur existant reste reserve au role admin.
+- Le portail HORECA utilise encore les composants catalogue/panier existants,
+  pas l'integralite du tableau de commande du prototype.
+Une equivalence visuelle integrale a 100 % n'est donc pas revendiquee.
+
+Validation
+- npm test : reussi (tests locaux, dont donnees simulees de test et RLS local).
+- npm run build : reussi.
+- Connexion administrateur reelle reussie, donnees reelles chargees.
+- Aucune mutation de production ni publication pendant les controles.
+- Aucune requete SQL a appliquer pour cette intervention visuelle.

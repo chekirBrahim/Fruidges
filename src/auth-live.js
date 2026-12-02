@@ -1,12 +1,13 @@
 import {marketRoles, sellerRoles, audienceRoles, marketRoleLabels} from './market-access.js';
 import {mountExcelImport} from './excel-import.js';
 import {mountAdminUsers} from './admin-panel.js';
+import {mountAdminControl,resetAdminControl} from './admin-control.js';
 import {uploadImage, validateImage, withImageUrls} from './product-images.js';
 import { createClient } from '@supabase/supabase-js';
 import { resolveMembership, signIn } from './session.js';
 import { createUserWithSetupLink } from './admin-users.js';
 import { escapeHtml, formatMoney, formatPricePerKg, formatConverted, fxForm, fxFields } from './catalog-format.js';
-import { buyerOrderPrintHtml, buyerWhatsAppText, createBuyerOrderDocx } from './buyer-order.js';
+import { buyerOrderPrintHtml, buyerWhatsAppText, createBuyerOrderDocx, createBuyerOrderPdf } from './buyer-order.js';
 import { hasBuyerOriginMapCoordinates, mountBuyerOriginMap } from './buyer-map.js';
 
 const authFlow = new URLSearchParams(location.hash.slice(1)).get('type')
@@ -58,9 +59,20 @@ const text = {
     buyerDraftReady:'Draft prepared locally. No order has been submitted.',
     buyerDraftActions:'Draft document and sharing',
     buyerDownloadDocx:'Download Word document (.docx)',
+    buyerDownloadPdf:'Download PDF',
     buyerPrintDraft:'Print draft',
-    buyerWhatsapp:'Open WhatsApp to share',
-    buyerWhatsAppNote:'WhatsApp opens with a draft message. Choose a recipient and send it yourself; attach the downloaded document manually if needed.',
+    buyerWhatsapp:'Share PDF (choose WhatsApp)',
+    buyerWhatsAppNote:'On supported devices, choose WhatsApp in the share sheet, select a recipient and confirm Send. Otherwise download the PDF and attach it manually. Delivery is not confirmed here.',
+    buyerPdfPreparing:'Preparing PDF…',
+    buyerPdfReady:'PDF ready. Choose WhatsApp, select a recipient and confirm Send.',
+    buyerPdfRetry:'Retry PDF generation',
+    buyerPdfError:'The PDF could not be generated. Try again. ',
+    buyerPdfManual:'Open WhatsApp to attach the downloaded PDF',
+    buyerPdfFallback:'This device cannot share files. The PDF was downloaded; attach it to the WhatsApp message manually.',
+    buyerPdfShareComplete:'The share sheet closed. Fruidges cannot confirm WhatsApp delivery.',
+    buyerPdfShareCancelled:'Sharing cancelled. No message was sent.',
+    buyerPdfShareError:'The file share failed. Download the PDF and attach it manually in WhatsApp.',
+    buyerPdfDownloadError:'The PDF could not be downloaded. Try again.',
     buyerDocumentError:'The document could not be generated. Try again.',
     buyerPrintBlocked:'Allow pop-ups to open the print view.',
     buyerPrintError:'The print view could not be opened.',
@@ -91,6 +103,7 @@ const text = {
     title:'Welcome to Fruidges', intro:'Sign in to your professional workspace.',
     email:'Email address', password:'Password', login:'Sign in', busy:'Connecting…',
     logout:'Sign out', preview:'Open the separate demo',
+    openMenu:'Open navigation menu',closeMenu:'Close navigation menu',
     note:'Development version · Authentication and supplier catalogue connected to Supabase.',
     credentials:'Unable to sign in. Check your details, email confirmation and connection.',
     session:'Your session is no longer valid. Please sign in again.',
@@ -104,7 +117,7 @@ const text = {
     supplier:'Supplier workspace', buyer:'Buyer / Wholesaler workspace',
     buyerRole:'Buyer / Wholesaler', restaurant:'Restaurant workspace',
     admin:'Administrator workspace', catalogTitle:'Product catalogue',
-    adminNavigation:'Administrator navigation', adminOverview:'Overview',
+    adminNavigation:'Administrator navigation', adminOverview:'Overview',adminControl:'Admin Control',
     adminRequests:'Access requests', adminAccounts:'Accounts & roles',
     adminProducts:'Products', adminOrders:'Orders', adminAnalytics:'Analytics',
     adminSuppliers:'Suppliers', adminBuyers:'Importers / Wholesalers',
@@ -204,9 +217,20 @@ const text = {
     buyerDraftReady:'تم إعداد المسودة محلياً. لم يتم إرسال أي طلب.',
     buyerDraftActions:'مستند المسودة ومشاركتها',
     buyerDownloadDocx:'تنزيل مستند Word (.docx)',
+    buyerDownloadPdf:'تنزيل PDF',
     buyerPrintDraft:'طباعة المسودة',
-    buyerWhatsapp:'فتح WhatsApp للمشاركة',
-    buyerWhatsAppNote:'يفتح WhatsApp رسالة جاهزة. اختر المستلم وأرسلها بنفسك؛ أرفق المستند الذي تم تنزيله يدوياً عند الحاجة.',
+    buyerWhatsapp:'مشاركة PDF (اختر WhatsApp)',
+    buyerWhatsAppNote:'في الأجهزة المدعومة، اختر WhatsApp من قائمة المشاركة، ثم اختر المستلم وأكد الإرسال. وإلا فنزّل PDF وأرفقه يدوياً. لا يمكن تأكيد التسليم هنا.',
+    buyerPdfPreparing:'جارٍ إعداد PDF…',
+    buyerPdfReady:'ملف PDF جاهز. اختر WhatsApp والمستلم ثم أكد الإرسال.',
+    buyerPdfRetry:'إعادة إنشاء PDF',
+    buyerPdfError:'تعذر إنشاء PDF. حاول مجدداً. ',
+    buyerPdfManual:'فتح WhatsApp لإرفاق ملف PDF الذي تم تنزيله',
+    buyerPdfFallback:'هذا الجهاز لا يدعم مشاركة الملفات. تم تنزيل PDF؛ أرفقه برسالة WhatsApp يدوياً.',
+    buyerPdfShareComplete:'أُغلقت قائمة المشاركة. لا يمكن لـ Fruidges تأكيد تسليم الرسالة عبر WhatsApp.',
+    buyerPdfShareCancelled:'أُلغيت المشاركة. لم يتم إرسال أي رسالة.',
+    buyerPdfShareError:'تعذرت مشاركة الملف. نزّل PDF وأرفقه يدوياً في WhatsApp.',
+    buyerPdfDownloadError:'تعذر تنزيل PDF. حاول مجدداً.',
     buyerDocumentError:'تعذر إنشاء المستند. حاول مجدداً.',
     buyerPrintBlocked:'اسمح بالنوافذ المنبثقة لفتح صفحة الطباعة.',
     buyerPrintError:'تعذر فتح صفحة الطباعة.',
@@ -237,6 +261,7 @@ const text = {
     title:'مرحباً بك في Fruidges', intro:'سجّل الدخول إلى مساحة عملك المهنية.',
     email:'البريد الإلكتروني', password:'كلمة المرور', login:'تسجيل الدخول',
     busy:'جارٍ الاتصال…', logout:'تسجيل الخروج', preview:'فتح النسخة التجريبية المنفصلة',
+    openMenu:'فتح قائمة التنقل',closeMenu:'إغلاق قائمة التنقل',
     note:'نسخة قيد التطوير · المصادقة وكتالوج المورد متصلان بـ Supabase.',
     credentials:'تعذر تسجيل الدخول. تحقق من بياناتك وتأكيد بريدك الإلكتروني والاتصال.',
     session:'انتهت صلاحية الجلسة. سجّل الدخول مجدداً.',
@@ -250,7 +275,7 @@ const text = {
     supplier:'مساحة المورد', buyer:'مساحة المشتري وتاجر الجملة',
     buyerRole:'المشتري / تاجر الجملة', restaurant:'مساحة المطعم',
     admin:'مساحة المسؤول', catalogTitle:'كتالوج المنتجات',
-    adminNavigation:'قائمة المسؤول', adminOverview:'نظرة عامة',
+    adminNavigation:'قائمة المسؤول', adminOverview:'نظرة عامة',adminControl:'لوحة تحكم المدير',
     adminRequests:'طلبات الوصول', adminAccounts:'الحسابات والأدوار',
     adminProducts:'المنتجات', adminOrders:'الطلبات', adminAnalytics:'الإحصاءات',
     adminSuppliers:'الموردون', adminBuyers:'المستوردون / تجار الجملة',
@@ -331,7 +356,7 @@ let productsLoading = false;
 let productsLoaded = false;
 let productsError = '';
 let setupLink = '';
-let activeAdminView = 'overview';
+let activeAdminView = 'admin-control';
 let productPage=0;
 let productFormOpen=false;
 let organizations = [];
@@ -345,6 +370,8 @@ let buyerCategory = '';
 let buyerSearch = '';
 let buyerQuantity = {};
 let buyerDraftOrder = null;
+let buyerDraftPdfBlob = null;
+let buyerDraftPdfRequest = 0;
 let buyerMap = null;
 let buyerPage = 0;
 let buyerGeoMode = 'mixed';
@@ -365,7 +392,7 @@ function clearWorkspace() {
   productsLoaded = false;
   productsError = '';
   setupLink = '';
-  activeAdminView = 'overview';
+  activeAdminView = 'admin-control';
   productPage=0;productFormOpen=false;
   organizations = [];
   directoryLoading = false;
@@ -378,6 +405,8 @@ function clearWorkspace() {
   buyerSearch = '';
   buyerQuantity = {};
   buyerDraftOrder = null;
+  buyerDraftPdfBlob = null;
+  buyerDraftPdfRequest++;
   purchaseOrders = [];
   ordersLoading = false;
   ordersLoaded = false;
@@ -388,6 +417,7 @@ function clearWorkspace() {
   buyerCheckoutKey = '';
   buyerPage = 0;
   buyerGeoMode = 'mixed';
+  resetAdminControl();
 }
 
 function membershipContext(account) {
@@ -396,6 +426,113 @@ function membershipContext(account) {
 
 const root = document.getElementById('root');
 const t = key => text[language][key] || text[language].network;
+let workspaceMenuOpen = false;
+
+function setWorkspaceMenu(open, restoreFocus = false) {
+  const drawer = document.getElementById('app-drawer');
+  workspaceMenuOpen = Boolean(open && !passwordSetup && drawer);
+  root.classList.toggle('drawer-open', workspaceMenuOpen);
+  document.body?.classList?.toggle('drawer-open', workspaceMenuOpen);
+  const button = document.getElementById('menu-toggle');
+  if (button) {
+    button.setAttribute('aria-expanded', String(workspaceMenuOpen));
+    button.setAttribute('aria-label', t(workspaceMenuOpen ? 'closeMenu' : 'openMenu'));
+  }
+  if (drawer) {
+    drawer.setAttribute('aria-hidden', String(!workspaceMenuOpen));
+    drawer.inert = !workspaceMenuOpen;
+  }
+  if (workspaceMenuOpen) drawer?.querySelector?.('button:not(:disabled)')?.focus?.();
+  else if (restoreFocus) button?.focus?.();
+}
+
+document.getElementById('menu-toggle')?.addEventListener('click', () => {
+  setWorkspaceMenu(!workspaceMenuOpen);
+});
+document.addEventListener('keydown', event => {
+  if (!workspaceMenuOpen) return;
+  if (event.key === 'Escape') {
+    setWorkspaceMenu(false, true);
+    return;
+  }
+  if (event.key !== 'Tab') return;
+  const drawer = document.getElementById('app-drawer');
+  const focusable = drawer?.querySelectorAll?.(
+    'a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])'
+  );
+  if (!focusable?.length) return;
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (event.shiftKey && (document.activeElement === first || !drawer.contains(document.activeElement))) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && (document.activeElement === last || !drawer.contains(document.activeElement))) {
+    event.preventDefault();
+    first.focus();
+  }
+});
+
+// Gulf Fresh page composition: presentation only; all commercial values come from current state.
+function gulfLabel(en, ar) { return escapeHtml(language === 'ar' ? ar : en); }
+function gulfMissing() { return gulfLabel('Not configured', 'غير محدد'); }
+function gulfIcon(path) { return `<span class="gf-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">${path}</svg></span>`; }
+function gulfDeskMarkup() {
+  const rows = !current ? [] : hasPurchaseWorkspace() ? buyerOffers() : products;
+  const available = Boolean(current) && productsLoaded && !productsLoading && !productsError;
+  const value = !current ? '—' : available ? rows.length : productsError ? '—' : '…';
+  const currencies = available ? [...new Set(rows.map(p=>p.currency).filter(Boolean))] : [];
+  return `<header><div><strong>${gulfLabel('Live Landed Cost Engine','حاسبة التكلفة الواصلة')}</strong><small>${gulfLabel('Published quotes & commercial terms','عروض الأسعار والشروط التجارية')}</small></div><span class="gf-badge">${gulfLabel('CIF → Landed','CIF ← التكلفة')}</span></header>
+    <div class="gf-formula"><small>${gulfLabel('Landed cost per box','التكلفة الواصلة للكرتون')}</small><strong>${gulfLabel('(CIF × FX) + (Net kg × clearance)','(CIF × سعر الصرف) + (الوزن × التخليص)')}</strong><p>${gulfLabel('Global FX and clearance fees are not configured. Product-specific conversions remain shown on each quote.','سعر الصرف العام ورسوم التخليص غير محددين. تظهر التحويلات المسجلة لكل منتج في عرضه.')}</p></div>
+    <div class="gf-desk-grid"><div><small>${gulfLabel('Accessible offers','العروض المتاحة')}</small><strong>${value}</strong><small>${escapeHtml(currencies.join(' · ')) || gulfMissing()}</small></div><div><small>${gulfLabel('MOQ governance','الحد الأدنى للشحنة')}</small><strong>—</strong><small>${gulfMissing()}</small></div></div>
+    ${productsError?`<p class="error" role="status">${escapeHtml(t(productsError))}</p>`:''}`;
+}
+function gulfPageMarkup(workspace) {
+  const role = current?.membership.role;
+  const rows = !current ? [] : hasPurchaseWorkspace() ? buyerOffers() : products;
+  const origins = productsLoaded && !productsLoading && !productsError ? [...new Set(rows.map(p=>p.origin_country).filter(Boolean))] : [];
+  const publicDrawer = !current && !passwordSetup ? publicWorkspaceDrawerMarkup() : '';
+  const services = [
+    [gulfIcon('<path d="M3 12h18M12 3v18"/><circle cx="12" cy="12" r="9"/>'),gulfLabel('Global Cold-Chain Corridors','مسارات الشحن المبرد العالمية'),origins.length?origins.map(code=>escapeHtml(countryLabel(code))).join(' · '):gulfLabel('No origin data available.','لا تتوفر بيانات المنشأ.')],
+    [gulfIcon('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 12h8M8 17h4"/>'),gulfLabel('Transparent CIF-to-Landed Engine','محرك التكلفة الواصلة'),gulfLabel('Original currency, price per carton and per kg are taken from each offer. Clearance fees: not configured.','العملة الأصلية وسعر الكرتون والكيلو من بيانات العرض. رسوم التخليص غير محددة.')],
+    [gulfIcon('<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>'),gulfLabel('MOQ & Cut-Off Governance','الحد الأدنى وإغلاق الطلبات'),gulfLabel('No shipment minimum or cut-off schedule is configured. No automatic deadline is currently applied.','لم يحدد حد أدنى للشحنة أو جدول إغلاق. لا يطبق موعد نهائي تلقائي حالياً.')]
+  ];
+  return `${publicDrawer}<section class="gf-hero" id="gulf-top"><div class="gf-container gf-hero-grid"><div class="gf-hero-copy"><span class="gf-hero-badge">${gulfLabel('B2B Fresh Produce Exchange','منصة تجارة المنتجات الطازجة')}</span><h1>${gulfLabel('Direct Global Fruit Corridors','مسارات عالمية مباشرة للفواكه')}<br><em>${gulfLabel('Live Trade Workspace','مساحة التجارة المباشرة')}</em></h1><p>${gulfLabel('Supplier, importer, distributor and HORECA procurement in one connected platform.','الموردون والمستوردون والموزعون وقطاع الضيافة في منصة واحدة مترابطة.')}</p><div class="gf-corridors" id="gulf-origin-pills">${origins.map(code=>`<span>${escapeHtml(countryLabel(code))}</span>`).join('') || `<span>${gulfLabel('Origins not available','بيانات المنشأ غير متاحة')}</span>`}</div><div class="gf-hero-actions"><a href="#gulf-portals">${escapeHtml(t(role || 'login'))}</a><a href="#gulf-onboarding">${gulfLabel('Partner information','معلومات الشركاء')}</a></div></div><aside class="gf-desk" id="gulf-live-desk">${gulfDeskMarkup()}</aside></div></section>
+    <section id="gulf-corridors" class="gf-container gf-services">${services.map(([icon,title,description],index)=>`<article>${icon}<h2>${title}</h2><p${index===0?' id="gulf-service-origins"':''}>${description}</p></article>`).join('')}</section>
+    <section id="gulf-portals" class="gf-container gf-portals">${workspace}</section>${gulfOnboardingMarkup()}`;
+}
+function gulfOnboardingMarkup() {
+  return `<section id="gulf-onboarding" class="gf-onboarding"><div class="gf-container gf-onboarding-grid"><section class="gf-application"><small>${gulfLabel('B2B Trade Account Application','طلب حساب تجاري')}</small><h2>${gulfLabel('Partner Onboarding','تسجيل شريك تجاري')}</h2><p>${gulfLabel('Public registration is not available. Accounts are created by the platform administrator.','التسجيل العام غير متاح. تنشأ الحسابات بواسطة مسؤول المنصة.')}</p>
+    <fieldset disabled><legend>${gulfLabel('Business role','الصفة التجارية')}</legend><div class="gf-role-options">${['supplier','importer','distributor','horeca'].map(role=>`<span>${escapeHtml(t(role))}</span>`).join('')}</div><div class="gf-application-fields">${[['Company name','اسم الشركة'],['Contact person','جهة الاتصال'],['Phone / WhatsApp','الهاتف / واتساب'],['Business email','البريد التجاري'],['Primary corridor / category','المسار / الفئة'],['Monthly volume (kg)','الحجم الشهري (كغ)']].map(([en,ar])=>`<label>${gulfLabel(en,ar)}<input placeholder="${gulfLabel('Unavailable','غير متاح')}" tabindex="-1"></label>`).join('')}</div><button type="button">${gulfLabel('Applications unavailable','طلبات التسجيل غير متاحة')}</button></fieldset>
+    </section><aside class="gf-contact"><span class="gf-hero-badge">${gulfLabel('Trade desk','المكتب التجاري')}</span><h2>Fruidges</h2><p lang="ar" dir="rtl">فرويدجز</p><dl>${[['Terminal address','عنوان المحطة'],['Trade desk contact','جهة الاتصال التجارية'],['Phone & WhatsApp','الهاتف وواتساب'],['Commercial email','البريد التجاري']].map(([en,ar])=>`<div><dt>${gulfLabel(en,ar)}</dt><dd>${gulfMissing()}</dd></div>`).join('')}</dl><div class="gf-contact-ports"><strong>${gulfLabel('Supported ports & airports','الموانئ والمطارات المدعومة')}</strong><p>${gulfMissing()}</p></div></aside></div></section>`;
+}
+function gulfFooterMarkup() {
+  return `<div><strong>Fruidges — ${gulfLabel('B2B Produce Exchange','منصة تجارة المنتجات الطازجة')}</strong><p lang="ar" dir="rtl">فرويدجز</p></div><nav aria-label="${gulfLabel('Footer navigation','روابط التذييل')}"><a href="#gulf-corridors">${gulfLabel('Corridors','المسارات')}</a><a href="#gulf-portals">${gulfLabel('Workspace','مساحة العمل')}</a><a href="#gulf-onboarding">${gulfLabel('Partner onboarding','تسجيل الشركاء')}</a></nav>`;
+}
+function workspaceDrawerMarkup(title, navigation) {
+  return `<div class="workspace-menu-backdrop" data-workspace-menu-close aria-hidden="true"></div>
+    <aside class="workspace-drawer" id="app-drawer" role="dialog" aria-modal="true"
+      aria-labelledby="workspace-drawer-title" aria-hidden="true" inert>
+      <div class="workspace-drawer__head"><h2 id="workspace-drawer-title">${title}</h2>
+        <button type="button" class="workspace-drawer__close" data-workspace-menu-close aria-label="${escapeHtml(t('closeMenu'))}">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"></path></svg>
+        </button>
+      </div>
+      ${navigation}
+    </aside>`;
+}
+function workspaceSiteNavigationMarkup() {
+  return `<nav class="workspace-site-nav" aria-label="${gulfLabel('Platform navigation','التنقل في المنصة')}">
+    <a href="#gulf-corridors" data-workspace-menu-close>${gulfLabel('Global corridors','المسارات العالمية')}</a>
+    <a href="#gulf-portals" data-workspace-menu-close>${gulfLabel('Workspace','مساحة العمل')}</a>
+    <a href="#gulf-onboarding" data-workspace-menu-close>${gulfLabel('Partner information','معلومات الشركاء')}</a>
+  </nav>`;
+}
+function publicWorkspaceDrawerMarkup() {
+  return workspaceDrawerMarkup(
+    gulfLabel('Fruidges navigation','قائمة التنقل في فرويدجز'),
+    `${workspaceSiteNavigationMarkup()}<a class="workspace-drawer__cta" href="#gulf-portals" data-workspace-menu-close>${gulfLabel('Sign in to your workspace','تسجيل الدخول إلى مساحة العمل')}</a>`
+  );
+}
 
 function workspaceIdentityMarkup() {
   const user=current?.user;
@@ -415,6 +552,16 @@ function workspaceIdentityMarkup() {
 }
 
 root.addEventListener('click', event => {
+  if (event.target.closest('[data-workspace-menu-close]')) {
+    setWorkspaceMenu(false, true);
+    return;
+  }
+  const scrollTarget = event.target.closest('[data-scroll-target]');
+  if (scrollTarget) {
+    setWorkspaceMenu(false);
+    document.getElementById(scrollTarget.dataset.scrollTarget)?.scrollIntoView?.({behavior:'smooth',block:'start'});
+    return;
+  }
   const buyerNav = event.target.closest('[data-buyer-view]');
   if (buyerNav && hasPurchaseWorkspace()) {
     if (orderSubmitting) return;
@@ -469,18 +616,30 @@ root.addEventListener('click', event => {
     const result = createBuyerDraftOrder();
     if (result.error) {
       buyerDraftOrder = null;
+      buyerDraftPdfBlob = null;
+      buyerDraftPdfRequest++;
       renderBuyerContent();
       setBuyerStatus(result.error);
       return;
     }
     buyerDraftOrder = result.order;
+    buyerDraftPdfBlob = null;
     buyerView = 'cart';
     renderBuyerContent();
+    prepareBuyerDraftPdf(result.order);
     setBuyerStatus('buyerDraftReady');
     return;
   }
   if (event.target.closest('[data-buyer-download-order]') && hasPurchaseWorkspace()) {
     downloadBuyerDraft();
+    return;
+  }
+  if (event.target.closest('[data-buyer-download-pdf]') && hasPurchaseWorkspace()) {
+    downloadBuyerDraftPdf();
+    return;
+  }
+  if (event.target.closest('[data-buyer-whatsapp-order]') && hasPurchaseWorkspace()) {
+    shareBuyerDraftPdf();
     return;
   }
   if (event.target.closest('[data-buyer-print-order]') && hasPurchaseWorkspace()) {
@@ -507,6 +666,8 @@ root.addEventListener('click', event => {
       else delete buyerQuantity[id];
     }
     buyerDraftOrder = null;
+    buyerDraftPdfBlob = null;
+    buyerDraftPdfRequest++;
     renderBuyerContent();
     setBuyerStatus(delta > 0 ? 'buyerAddedToCart' : 'buyerRemovedFromCart');
     return;
@@ -515,6 +676,8 @@ root.addEventListener('click', event => {
   if (removeUnavailable && hasPurchaseWorkspace()) {
     delete buyerQuantity[removeUnavailable.dataset.buyerRemoveCart];
     buyerDraftOrder = null;
+    buyerDraftPdfBlob = null;
+    buyerDraftPdfRequest++;
     renderBuyerContent();
     setBuyerStatus('buyerRemovedFromCart');
     return;
@@ -534,6 +697,10 @@ root.addEventListener('click', event => {
   show();
   if (adminDirectoryRole(view) || view === 'products') return loadAdminDirectory();
   if (view === 'orders') return loadOrders();
+  if (view === 'admin-control') {
+    loadAdminDirectory();
+    if (!productsLoaded) loadProducts();
+  }
 });
 root.addEventListener('input', event => {
   if (!hasPurchaseWorkspace()) return;
@@ -649,6 +816,23 @@ function renderBuyerMap() {
   }
 }
 
+function gulfHorecaRow(product) {
+  const quantity = Number(buyerQuantity[product.id] || 0);
+  const stock = Number(product.stock_cartons);
+  const mills = buyerPriceMills(product.price_per_carton);
+  const amount = mills === null ? '—' : formatMoney(buyerMillsText(mills * BigInt(quantity)), product.currency);
+  return `<tr><td><div class="gf-sheet-product">${product.imageUrl?`<img src="${escapeHtml(product.imageUrl)}" alt="" loading="lazy">`:''}<div><strong>${escapeHtml(language==='ar'?product.name_ar:product.name_en)}</strong><small lang="ar" dir="rtl">${escapeHtml(product.name_ar)}</small><small>${escapeHtml(product.sku)} · ${escapeHtml(product.packaging)}</small></div></div></td><td><bdi>${escapeHtml(formatMoney(product.price_per_carton,product.currency))}</bdi></td><td><bdi>${escapeHtml(formatPricePerKg(product.price_per_carton,product.net_weight_kg,product.currency))}</bdi></td><td><div class="buyer-stepper"><button type="button" data-buyer-quantity="${escapeHtml(product.id)}" data-buyer-delta="-1" aria-label="${escapeHtml(t('buyerRemoveCarton'))}" ${quantity<=0?'disabled':''}>−</button><strong aria-live="polite">${quantity}</strong><button type="button" data-buyer-quantity="${escapeHtml(product.id)}" data-buyer-delta="1" aria-label="${escapeHtml(t('buyerAddCarton'))}" ${quantity>=stock?'disabled':''}>+</button></div></td><td><strong><bdi>${escapeHtml(amount)}</bdi></strong></td></tr>`;
+}
+function gulfHorecaSheet(shown) {
+  return `<div class="gf-sheet-scroll"><table class="gf-sheet" id="buyer-offer-list"><thead><tr>${[['Produce item','المنتج'],['Price / box','سعر الكرتون'],['Price / kg','سعر الكيلو'],['Order boxes','عدد الكراتين'],['Line total','إجمالي السطر']].map(([en,ar])=>`<th scope="col">${gulfLabel(en,ar)}</th>`).join('')}</tr></thead><tbody>${shown.length?shown.map(gulfHorecaRow).join(''):`<tr><td colspan="5">${escapeHtml(t('catalogEmpty'))}</td></tr>`}</tbody></table></div>`;
+}
+function gulfDeliveryMarkup() {
+  return `<section class="gf-delivery"><h3>${gulfLabel('Chilled Delivery Slot','فترة التوصيل المبرد')}</h3><p>${gulfLabel('No delivery windows have been configured.','لم تحدد فترات التوصيل.')}</p><div class="gf-empty-slot">${gulfLabel('Delivery schedule unavailable','جدول التوصيل غير متاح')}</div></section>`;
+}
+function gulfMarginMarkup() {
+  return `<section class="gf-margin"><header><div><h3>${gulfLabel('Resale Margin Builder','إعداد هامش إعادة البيع')}</h3><p>${gulfLabel('No resale margin policy is configured. Existing offers retain their recorded prices.','لم تحدد سياسة هامش إعادة البيع. تحتفظ العروض الحالية بأسعارها المسجلة.')}</p></div><fieldset disabled><label>${gulfLabel('Markup','الهامش')}<select><option>—</option></select></label><input type="range" aria-label="${gulfLabel('Margin unavailable','الهامش غير متاح')}" disabled><input type="number" aria-label="${gulfLabel('Margin value unavailable','قيمة الهامش غير متاحة')}" placeholder="—" disabled></fieldset></header><div class="gf-sheet-scroll"><table class="gf-sheet"><thead><tr><th>${gulfLabel('Lot / product','الدفعة / المنتج')}</th><th>${gulfLabel('Purchase price','سعر الشراء')}</th><th>${gulfLabel('Margin','الهامش')}</th><th>${gulfLabel('Resale price','سعر إعادة البيع')}</th></tr></thead><tbody><tr><td colspan="4">${gulfMissing()}</td></tr></tbody></table></div></section>`;
+}
+
 function buyerCatalogMarkup() {
   if (productsLoading) return `<p class="notice" role="status">${escapeHtml(t('catalogLoading'))}</p>`;
   if (productsError) return `<p class="error" role="alert">${escapeHtml(t(productsError))}</p>`;
@@ -673,7 +857,7 @@ function buyerCatalogMarkup() {
   const pages = Math.max(1, Math.ceil(offers.length / 10));
   buyerPage = Math.max(0, Math.min(buyerPage, pages - 1));
   const shown = offers.slice(buyerPage * 10, buyerPage * 10 + 10);
-  return `<section class="buyer-catalog-panel" id="buyer-catalog-panel">
+  return `<div class="gf-commerce-grid ${current.membership.role==='horeca'?'gf-horeca-grid':''}"><section class="buyer-catalog-panel" id="buyer-catalog-panel">
     <div class="buyer-section-heading"><div><span class="buyer-brand">FRUIDGES · LIVE CATALOGUE</span><h2>${escapeHtml(t('buyerCatalogTitle'))}</h2>
       <p>${offers.length} ${escapeHtml(t('buyerProducts'))}${buyerOrigin ? ` · ${escapeHtml(t('buyerCountryFilter'))} ${escapeHtml(countryLabel(buyerOrigin))}` : ''}</p></div>
       ${buyerOrigin ? `<button type="button" class="secondary" data-buyer-clear-origin>${escapeHtml(t('buyerClearCountry'))}</button>` : ''}
@@ -683,13 +867,13 @@ function buyerCatalogMarkup() {
       <div class="buyer-category-chips"><button type="button" class="${buyerCategory?'':'active'}" data-buyer-category="">${escapeHtml(t('buyerAllCategories'))}</button>
       ${categories.map(product => `<button type="button" class="${buyerCategory===product.category_en?'active':''}" data-buyer-category="${escapeHtml(product.category_en)}">${escapeHtml(categoryLabel(product))}</button>`).join('')}</div>
     </div>
-    <div class="buyer-offer-list" id="buyer-offer-list">${shown.length ? shown.map(buyerOfferRow).join('') : `<p class="notice" role="status">${escapeHtml(t('catalogEmpty'))}</p>`}</div>
+    ${current.membership.role==='horeca' ? gulfHorecaSheet(shown) : `<div class="buyer-offer-list" id="buyer-offer-list">${shown.length ? shown.map(buyerOfferRow).join('') : `<p class="notice" role="status">${escapeHtml(t('catalogEmpty'))}</p>`}</div>`}
     ${offers.length > 10 ? `<nav class="product-pagination" aria-label="${escapeHtml(t('buyerPage'))}">
       <button type="button" class="secondary" data-buyer-page="${buyerPage-1}" ${buyerPage===0?'disabled':''}>${escapeHtml(t('buyerPrevious'))}</button>
       <span>${escapeHtml(t('buyerPage'))} ${buyerPage+1} / ${pages}</span>
       <button type="button" class="secondary" data-buyer-page="${buyerPage+1}" ${buyerPage+1>=pages?'disabled':''}>${escapeHtml(t('buyerNext'))}</button>
     </nav>` : ''}
-  </section>`;
+  </section><aside class="gf-order-desk">${current.membership.role==='horeca'?gulfDeliveryMarkup():`<div class="gf-po-title"><h3>${gulfLabel('Commercial Purchase Order','أمر شراء تجاري')}</h3><p>${gulfLabel('Draft based on your current selection','مسودة من اختيارك الحالي')}</p></div>`}${buyerCartMarkup()}</aside></div>${current.membership.role!=='horeca'?gulfMarginMarkup():''}`;
 }
 
 function buyerOfferRow(product) {
@@ -725,6 +909,18 @@ function buyerOfferRow(product) {
   </article>`;
 }
 
+function liveCatalogueDeskMarkup() {
+  if (productsError) return `<aside class="gulf-live-desk"><p class="error" role="status">${escapeHtml(t(productsError))}</p></aside>`;
+  if (productsLoading || !productsLoaded) return `<aside class="gulf-live-desk"><p class="notice" role="status">${escapeHtml(t('catalogLoading'))}</p></aside>`;
+  const offers = buyerOffers();
+  const origins = buyerOriginCounts();
+  return `<aside class="gulf-live-desk"><header><strong>${escapeHtml(t('catalogTitle'))}</strong><span>${escapeHtml(t(current.membership.role))}</span></header>
+    <div class="gulf-live-grid"><div><small>${escapeHtml(t('buyerProducts'))}</small><strong>${offers.length}</strong></div>
+    <div><small>${escapeHtml(t('buyerCountries'))}</small><strong>${origins.length}</strong></div></div>
+    <div class="gulf-corridor-pills">${origins.map(([code,count])=>`<span>${escapeHtml(countryLabel(code))} · ${count}</span>`).join('') || `<p>${escapeHtml(t('buyerNoOrigins'))}</p>`}</div>
+    <button type="button" data-buyer-view="catalog">${escapeHtml(t('buyerViewOffers'))}</button></aside>`;
+}
+
 function buyerExploreContent() {
   if (productsLoading) return `<p class="notice" role="status">${escapeHtml(t('catalogLoading'))}</p>`;
   if (productsError) return `<p class="error" role="alert">${escapeHtml(t(productsError))}</p>`;
@@ -736,10 +932,7 @@ function buyerExploreContent() {
     <strong>${count}</strong>
   </button>`).join('');
   const isHoreca=current?.membership.role==='horeca';
-  return `<section class="buyer-hero">
-      <div><span>FRUIDGES · GLOBAL SOURCING</span><h1>${escapeHtml(t('buyerWelcome'))}</h1><p>${escapeHtml(t('buyerWelcomeSub'))}</p></div><strong aria-hidden="true">🌍</strong>
-    </section>
-    <section class="buyer-geo-panel">
+  return `    <section class="buyer-geo-panel">
       <div class="buyer-geo-heading"><div><span class="buyer-brand">LIVE PRODUCT DATA</span><h2>🌍 ${escapeHtml(t('buyerOriginTitle'))}</h2><p>${escapeHtml(t('buyerOriginDescription'))}</p></div>
         ${isHoreca?'':`<div class="buyer-geo-modes" role="group" aria-label="${escapeHtml(t('buyerOriginTitle'))}">
           <button type="button" data-buyer-geo-mode="flags" aria-pressed="${buyerGeoMode==='flags'}" class="${buyerGeoMode==='flags'?'active':''}">🏳️ ${escapeHtml(t('buyerFlags'))}</button>
@@ -1010,11 +1203,107 @@ function buyerDraftMarkup() {
     <p class="buyer-order-status" role="status">${escapeHtml(t('buyerDraftStatus'))} · ${escapeHtml(buyerDraftOrder.reference)}</p>
     <div class="buyer-order-action-buttons">
       <button type="button" class="primary" data-buyer-download-order>${escapeHtml(t('buyerDownloadDocx'))}</button>
+      <button type="button" class="secondary" data-buyer-download-pdf ${buyerDraftPdfBlob?'':'disabled'}>${escapeHtml(t('buyerDownloadPdf'))}</button>
       <button type="button" class="secondary" data-buyer-print-order>${escapeHtml(t('buyerPrintDraft'))}</button>
-      <a class="secondary" href="${escapeHtml(whatsappUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(t('buyerWhatsapp'))}</a>
+      <button type="button" class="secondary" data-buyer-whatsapp-order disabled>${escapeHtml(t('buyerPdfPreparing'))}</button>
+      <a class="secondary" data-buyer-whatsapp-manual hidden href="${escapeHtml(whatsappUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(t('buyerPdfManual'))}</a>
     </div>
+    <p class="notice" data-buyer-pdf-status role="status">${escapeHtml(t('buyerPdfPreparing'))}</p>
     <p class="notice">${escapeHtml(t('buyerWhatsAppNote'))}</p>
   </section>`;
+}
+
+function updateBuyerPdfActions(statusText,buttonText,disabled,showManualLink=false) {
+  const status=document.querySelector('[data-buyer-pdf-status]');
+  const shareButton=document.querySelector('[data-buyer-whatsapp-order]');
+  const downloadButton=document.querySelector('[data-buyer-download-pdf]');
+  const manualLink=document.querySelector('[data-buyer-whatsapp-manual]');
+  if(status)status.textContent=statusText;
+  if(shareButton){shareButton.textContent=buttonText;shareButton.disabled=disabled;}
+  if(downloadButton)downloadButton.disabled=!buyerDraftPdfBlob;
+  if(manualLink)manualLink.hidden=!showManualLink;
+}
+
+function buyerPdfFilename(order) {
+  const reference=String(order?.reference||'fruidges-order').replace(/[^A-Za-z0-9._-]/g,'-');
+  return `${reference||'fruidges-order'}.pdf`;
+}
+
+async function prepareBuyerDraftPdf(order) {
+  const request=++buyerDraftPdfRequest;
+  if(typeof document==='undefined'||typeof document.createElement!=='function')return;
+  buyerDraftPdfBlob=null;
+  updateBuyerPdfActions(t('buyerPdfPreparing'),t('buyerPdfPreparing'),true);
+  try {
+    const blob=await createBuyerOrderPdf(order);
+    if(request!==buyerDraftPdfRequest||buyerDraftOrder!==order)return;
+    buyerDraftPdfBlob=blob;
+    updateBuyerPdfActions(t('buyerPdfReady'),t('buyerWhatsapp'),false);
+  } catch(error) {
+    if(request!==buyerDraftPdfRequest||buyerDraftOrder!==order)return;
+    const details=error instanceof Error?` ${error.message.slice(0,160)}`:'';
+    updateBuyerPdfActions(`${t('buyerPdfError')}${details}`,t('buyerPdfRetry'),false);
+  }
+}
+
+function downloadBuyerDraftPdf() {
+  if(!buyerDraftOrder)return;
+  if(!buyerDraftPdfBlob){prepareBuyerDraftPdf(buyerDraftOrder);return;}
+  try {
+    const url=URL.createObjectURL(buyerDraftPdfBlob);
+    const link=document.createElement('a');
+    link.href=url;
+    link.download=buyerPdfFilename(buyerDraftOrder);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1500);
+  } catch {
+    updateBuyerPdfActions(t('buyerPdfDownloadError'),t('buyerWhatsapp'),false);
+  }
+}
+
+function revealManualWhatsAppLink() {
+  const link=document.querySelector('[data-buyer-whatsapp-manual]');
+  if(link)link.hidden=false;
+  return link;
+}
+
+async function shareBuyerDraftPdf() {
+  if(!buyerDraftOrder)return;
+  if(!buyerDraftPdfBlob){prepareBuyerDraftPdf(buyerDraftOrder);return;}
+  const file=typeof File==='undefined'?null:new File(
+    [buyerDraftPdfBlob],buyerPdfFilename(buyerDraftOrder),{type:'application/pdf'}
+  );
+  let canShareFile=false;
+  if(file&&typeof navigator.share==='function'&&typeof navigator.canShare==='function') {
+    try {canShareFile=navigator.canShare({files:[file]});}
+    catch {canShareFile=false;}
+  }
+  if(!canShareFile) {
+    const link=revealManualWhatsAppLink();
+    const popup=link?window.open(link.href,'_blank'):null;
+    if(popup)popup.opener=null;
+    downloadBuyerDraftPdf();
+    updateBuyerPdfActions(t('buyerPdfFallback'),t('buyerWhatsapp'),false,true);
+    return;
+  }
+  updateBuyerPdfActions(t('buyerPdfReady'),t('buyerWhatsapp'),true);
+  try {
+    await navigator.share({
+      files:[file],
+      title:t('buyerWhatsapp'),
+      text:buyerWhatsAppText(buyerDraftOrder)
+    });
+    updateBuyerPdfActions(t('buyerPdfShareComplete'),t('buyerWhatsapp'),false);
+  } catch(error) {
+    if(error?.name==='AbortError') {
+      updateBuyerPdfActions(t('buyerPdfShareCancelled'),t('buyerWhatsapp'),false);
+      return;
+    }
+    revealManualWhatsAppLink();
+    updateBuyerPdfActions(t('buyerPdfShareError'),t('buyerWhatsapp'),false,true);
+  }
 }
 
 function setBuyerStatus(key) {
@@ -1103,10 +1392,10 @@ function buyerNavigation() {
 function buyerWorkspace() {
   const nav = buyerNavigation();
   return `<div class="buyer-layout">
-    <aside class="buyer-nav" aria-label="${escapeHtml(t(current?.membership.role || 'importer'))}">
-      <h2>${escapeHtml(t(current?.membership.role || 'importer'))}</h2>
-      ${nav.map(([id,label]) => `<button type="button" data-buyer-view="${id}" ${buyerView===id?'aria-current="page"':''}>${escapeHtml(t(label))}${id==='cart'?` <span class="buyer-nav-count" id="buyer-nav-cart-count" aria-live="polite">${buyerCartCount()}</span>`:''}</button>`).join('')}
-    </aside>
+    ${workspaceDrawerMarkup(escapeHtml(t(current?.membership.role || 'importer')),
+      `${workspaceSiteNavigationMarkup()}<nav class="buyer-nav" aria-label="${escapeHtml(t(current?.membership.role || 'importer'))}">
+        ${nav.map(([id,label]) => `<button type="button" data-buyer-view="${id}" ${buyerView===id?'aria-current="page"':''}>${escapeHtml(t(label))}${id==='cart'?` <span class="buyer-nav-count" id="buyer-nav-cart-count" aria-live="polite">${buyerCartCount()}</span>`:''}</button>`).join('')}
+      </nav>`)}
     <section class="buyer-main">
       <div class="buyer-toptools">
         ${workspaceIdentityMarkup()}
@@ -1122,6 +1411,36 @@ function buyerWorkspace() {
       <div class="buyer-content" id="buyer-content">${buyerPageContent()}</div>
     </section>
   </div>`;
+}
+
+function supplierWorkspace() {
+  return `<section class="card workspace-card">
+      <p class="eyebrow">Fruidges</p><h1>${escapeHtml(t(current.membership.role))}</h1>${workspaceIdentityMarkup()}
+      <p>${escapeHtml(t('ready'))}</p><p id="message" role="status"></p>
+      <div class="actions">
+        <button id="refresh">${escapeHtml(t('refresh'))}</button>
+        <button class="secondary" id="logout">${escapeHtml(t('logout'))}</button>
+      </div>
+    </section>
+    ${workspaceDrawerMarkup(escapeHtml(t(current.membership.role)),
+      `${workspaceSiteNavigationMarkup()}<nav class="supplier-nav" aria-label="${escapeHtml(t(current.membership.role))}">
+        <button type="button" data-scroll-target="seller-orders-section">${escapeHtml(t('buyerOrdersForSeller'))}</button>
+        <button type="button" data-scroll-target="supplier-catalog-section">${escapeHtml(t('catalogTitle'))}</button>
+      </nav>`)}
+    <div class="supplier-layout">
+      <section id="seller-orders-section" class="card order-section">
+        <div class="catalog-heading"><h2>${escapeHtml(t('buyerOrdersForSeller'))}</h2><button type="button" class="secondary" data-refresh-orders>${escapeHtml(t('refresh'))}</button></div>
+        <div id="seller-orders">${sellerOrdersMarkup()}</div>
+      </section>
+      <section id="supplier-catalog-section" class="card catalog-card">
+        <div class="catalog-heading">
+          <h2>${escapeHtml(t('catalogTitle'))}</h2>
+          <button id="refresh-catalog" class="secondary">${escapeHtml(t('refreshCatalog'))}</button>
+        </div>
+        <div id="catalog" aria-live="polite">${catalogState()}</div>
+        ${productForm()}
+      </section>
+    </div>`;
 }
 
 function renderBuyerContent() {
@@ -1241,6 +1560,7 @@ function adminUsersForm() {
 
 const adminViews = [
   ['overview', 'adminOverview'],
+  ['admin-control', 'adminControl'],
   ['suppliers', 'adminSuppliers'],
   ['buyers', 'adminBuyers'],
   ['distributors','adminDistributors'],
@@ -1355,7 +1675,21 @@ function renderAdminDirectory() {
   if (target && role) target.innerHTML = adminDirectoryContent(role);
 }
 
+function renderAdminControl() {
+  const host=document.getElementById('admin-control-host');
+  if(!host||!host.isConnected||current?.membership.role!=='admin')return;
+  mountAdminControl(host,{
+    client,language,organizations,products,productsLoaded,productsError,
+    directoryLoaded,directoryLoading,directoryError,
+    isCurrent:()=>current?.membership.role==='admin'&&host.isConnected,
+    refreshProducts:()=>loadProducts()
+  });
+}
+
 function adminPanel() {
+  if (activeAdminView === 'admin-control') {
+    return `<div id="admin-control-host"></div>`;
+  }
   const directoryRole = adminDirectoryRole(activeAdminView);
   if (directoryRole) {
     return `<section class="admin-directory-section">
@@ -1437,10 +1771,11 @@ function adminWorkspace() {
         <button class="secondary" id="logout">${escapeHtml(t('logout'))}</button>
       </div>
     </section>
-    <div class="admin-layout">
-      <nav class="admin-nav" aria-label="${escapeHtml(t('adminNavigation'))}">
+    ${workspaceDrawerMarkup(escapeHtml(t('adminNavigation')),
+      `${workspaceSiteNavigationMarkup()}<nav class="admin-nav" aria-label="${escapeHtml(t('adminNavigation'))}">
         ${adminViews.map(([id, label]) => `<button type="button" data-admin-view="${id}"${id === view[0] ? ' aria-current="page"' : ''}${busy ? ' disabled' : ''}>${escapeHtml(t(label))}</button>`).join('')}
-      </nav>
+      </nav>`)}
+    <div class="admin-layout">
       <section class="admin-content" aria-live="polite">
         <header class="admin-page-heading">
           <h2>${escapeHtml(t(view[1]))}</h2>
@@ -1469,10 +1804,22 @@ function passwordSetupForm() {
 }
 
 function show(message = '') {
+  document.title = `Fruidges — ${t(current?.membership.role || 'login')}`;
   document.documentElement.lang = language;
   document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr';
+  setWorkspaceMenu(false);
+  const headerIdentity = document.getElementById('header-identity');
+  if (headerIdentity) headerIdentity.innerHTML = workspaceIdentityMarkup();
   document.getElementById('language').textContent = language === 'en' ? 'العربية' : 'English';
   document.getElementById('language').disabled = busy;
+  const menuToggle = document.getElementById('menu-toggle');
+  if (menuToggle) {
+    menuToggle.hidden = Boolean(passwordSetup);
+    menuToggle.disabled = busy;
+    menuToggle.setAttribute('data-menu-context', current ? 'workspace' : 'public');
+    menuToggle.setAttribute('aria-expanded', 'false');
+    menuToggle.setAttribute('aria-label', t('openMenu'));
+  }
   buyerMap?.remove();
   buyerMap = null;
   root.classList.toggle('wide', Boolean(current));
@@ -1480,26 +1827,7 @@ function show(message = '') {
   root.innerHTML = current
     ? current.membership.role === 'admin' ? adminWorkspace()
     : hasPurchaseWorkspace() ? buyerWorkspace()
-    : `<section class="card workspace-card">
-        <p class="eyebrow">Fruidges</p><h1>${escapeHtml(t(current.membership.role))}</h1>${workspaceIdentityMarkup()}
-        <p>${escapeHtml(t('ready'))}</p><p id="message" role="status"></p>
-        <div class="actions">
-          <button id="refresh">${escapeHtml(t('refresh'))}</button>
-          <button class="secondary" id="logout">${escapeHtml(t('logout'))}</button>
-        </div>
-      </section>
-      ${current.membership.role === 'supplier' ? `<section class="card order-section">
-        <div class="catalog-heading"><h2>${escapeHtml(t('buyerOrdersForSeller'))}</h2><button type="button" class="secondary" data-refresh-orders>${escapeHtml(t('refresh'))}</button></div>
-        <div id="seller-orders">${sellerOrdersMarkup()}</div>
-      </section>` : ''}
-      <section class="card catalog-card">
-        <div class="catalog-heading">
-          <h2>${escapeHtml(t('catalogTitle'))}</h2>
-          <button id="refresh-catalog" class="secondary">${escapeHtml(t('refreshCatalog'))}</button>
-        </div>
-        <div id="catalog" aria-live="polite">${catalogState()}</div>
-        ${productForm()}
-      </section>`
+    : supplierWorkspace()
     : passwordSetup ? passwordSetupForm()
     : `<section class="card"><h1>${escapeHtml(t('title'))}</h1><p>${escapeHtml(t('intro'))}</p>
         <form id="login">
@@ -1511,6 +1839,16 @@ function show(message = '') {
           <button id="submit" type="submit">${escapeHtml(t('login'))}</button>
         </form>
       </section>`;
+  root.innerHTML = gulfPageMarkup(root.innerHTML);
+  root.classList.toggle('gulf-full-page', true);
+  const footer = document.getElementById('gulf-footer');
+  if (footer) footer.innerHTML = gulfFooterMarkup();
+  const topNav = document.getElementById('gulf-topnav');
+  if (topNav) {
+    topNav.hidden = false;
+    topNav.innerHTML = gulfFooterMarkup();
+    topNav.setAttribute('data-menu-context', current ? 'workspace' : 'public');
+  }
   renderBuyerMap();
 
   document.getElementById('message').textContent = message;
@@ -1569,6 +1907,9 @@ function show(message = '') {
   document.getElementById('copy-setup-link')?.addEventListener('click', copySetupLink);
   document.getElementById('password-setup')?.addEventListener('submit', setPassword);
   setupExcelImport();
+  renderAdminControl();
+  if (current?.membership.role === 'admin' && activeAdminView === 'admin-control' &&
+      !directoryLoaded && !directoryLoading && !directoryError) loadAdminDirectory();
   const userDirectory=document.getElementById('admin-user-directory');
   if(current?.membership.role==='admin' && ['accounts','requests'].includes(activeAdminView) && userDirectory?.querySelector){
     const mountedRevision=revision;
@@ -1607,6 +1948,7 @@ async function loadProducts() {
       productsLoading = false;
       renderCatalog();
       renderAdminDirectory();
+      renderAdminControl();
     }
   }
 }
@@ -1714,6 +2056,8 @@ async function submitBuyerOrder() {
     if (!Array.isArray(data) || !data.length) throw new Error('invalid_order_response');
     buyerQuantity={};
     buyerDraftOrder=null;
+    buyerDraftPdfBlob=null;
+    buyerDraftPdfRequest++;
     buyerCheckoutKey='';
     buyerView='orders';
     ordersLoaded=false;
@@ -1766,6 +2110,7 @@ async function loadAdminDirectory(force = false) {
   directoryLoading = true;
   directoryError = '';
   renderAdminDirectory();
+  renderAdminControl();
   try {
     const { data, error } = await client.functions.invoke('admin-organizations', {
       body: { action: 'list' }
@@ -1787,6 +2132,7 @@ async function loadAdminDirectory(force = false) {
     if (revision === requestRevision && current) {
       directoryLoading = false;
       renderAdminDirectory();
+      renderAdminControl();
       const ownerSelect=document.getElementById('product-owner');
       if(ownerSelect){const selected=ownerSelect.value;ownerSelect.innerHTML=productOwnerOptions();ownerSelect.value=selected;}
       const ownerState=document.getElementById('owner-state');
@@ -2029,6 +2375,16 @@ async function setPassword(event) {
 }
 
 function renderCatalog() {
+  const desk = document.getElementById('gulf-live-desk');
+  if (desk && current) desk.innerHTML = gulfDeskMarkup();
+  const originPills = document.getElementById('gulf-origin-pills');
+  if (originPills && current) {
+    const rows = hasPurchaseWorkspace() ? buyerOffers() : products;
+    const origins = productsLoaded && !productsLoading && !productsError ? [...new Set(rows.map(p=>p.origin_country).filter(Boolean))] : [];
+    originPills.innerHTML = origins.map(code=>`<span>${escapeHtml(countryLabel(code))}</span>`).join('') || `<span>${gulfLabel('Origins not available','بيانات المنشأ غير متاحة')}</span>`;
+    const serviceOrigins = document.getElementById('gulf-service-origins');
+    if (serviceOrigins) serviceOrigins.textContent = origins.map(countryLabel).join(' · ') || (language==='ar'?'لا تتوفر بيانات المنشأ.':'No origin data available.');
+  }
   if (hasPurchaseWorkspace()) {
     if (buyerView === 'resale') {
       const catalog = document.getElementById('catalog');
