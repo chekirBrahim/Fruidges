@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { DOMParser } from '@xmldom/xmldom';
 import { strFromU8, unzipSync } from 'fflate';
-import { buyerOrderPrintHtml, buyerWhatsAppText, createBuyerOrderDocx } from '../src/buyer-order.js';
+import { buyerOrderPrintHtml, buyerWhatsAppText, createBuyerOrderDocx, createBuyerOrderPdf } from '../src/buyer-order.js';
 
 const order = {
   reference:'DRAFT-123',
@@ -45,6 +45,31 @@ const html = buyerOrderPrintHtml(order);
 assert.match(html,/lang="en" dir="ltr"/);
 assert.match(html,/CIF · Kuwait/);
 assert.match(html,/USD 25\.00/);
+assert.match(html,/USD 1\.25 \/ kg/,'the order table shows the calculated price per kilogram');
+const namedBuyerHtml=buyerOrderPrintHtml({...order,buyerName:'Importer & Co'});
+assert.match(namedBuyerHtml,/Importer &amp; Co/,'the PDF source identifies the selected buyer organization safely');
+const namedBuyerDocx=strFromU8(unzipSync(createBuyerOrderDocx({...order,buyerName:'Importer & Co'}))['word/document.xml']);
+assert.match(namedBuyerDocx,/Importer &amp; Co/,'the Word draft identifies the selected buyer organization safely');
+
+const multiSellerOrder={
+  ...order,
+  buyerName:'Importer & Co',
+  lines:[
+    {...order.lines[0],sellerName:'Seller & One'},
+    {...order.lines[0],sku:'FR-2',nameEn:'Pears',sellerName:'Seller Two'}
+  ],
+  sellerNames:['Seller & One','Seller Two']
+};
+const multiSellerHtml=buyerOrderPrintHtml(multiSellerOrder);
+assert.match(multiSellerHtml,/order-brand-mark[^>]*><svg/,'the printable order embeds the Fruidges mark without an external asset');
+assert.match(multiSellerHtml,/Importer &amp; Co/,'the printable order names its buyer safely');
+assert.match(multiSellerHtml,/Seller &amp; One/,'the printable order names its first seller safely');
+assert.match(multiSellerHtml,/Seller Two/,'the printable order names every seller in a multi-supplier cart');
+assert.match(multiSellerHtml,/class="order-table has-seller"/,'seller names appear as a dedicated table column');
+assert.match(multiSellerHtml,/Price \/ kg/,'the multi-seller table retains the price-per-kilogram column');
+const multiSellerXml=strFromU8(unzipSync(createBuyerOrderDocx(multiSellerOrder))['word/document.xml']);
+assert.match(multiSellerXml,/Seller &amp; One/,'the Word order also identifies each seller');
+assert.match(multiSellerXml,/Seller Two/);
 
 const shareText = buyerWhatsAppText(order);
 assert.match(shareText,/DRAFT-123/);
@@ -54,6 +79,10 @@ assert.match(shareText,/NOT SUBMITTED/);
 const arabic = buyerOrderPrintHtml({...order,language:'ar'});
 assert.match(arabic,/lang="ar" dir="rtl"/);
 assert.match(arabic,/مسودة/);
+assert.match(arabic,/السعر \/ كغ/,'Arabic purchase drafts translate the price-per-kilogram header');
 
 assert.throws(()=>createBuyerOrderDocx({...order,lines:[]}),/complete buyer order draft/i);
-console.log('PASS: buyer draft Word package, printable output, WhatsApp summary and Arabic RTL.');
+assert.equal(typeof createBuyerOrderPdf,'function');
+if(typeof document==='undefined')
+  await assert.rejects(()=>createBuyerOrderPdf(order),/requires a browser document/i);
+console.log('PASS: buyer draft Word/PDF hooks, printable output, WhatsApp share payload and Arabic RTL.');
