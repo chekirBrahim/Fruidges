@@ -34,6 +34,8 @@ await import("./test-excel-import.mjs");
 await import("./test-admin-users.mjs");
 await import("./test-admin-management.mjs");
 await import("./test-admin-directory.mjs");
+await import("./test-admin-control.mjs");
+await import("./test-admin-template.mjs");
 await import("./test-live-state.mjs");
 await import("./test-buyer-order.mjs");
 await import("./test-images.mjs");

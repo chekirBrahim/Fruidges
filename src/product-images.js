@@ -5,9 +5,15 @@ export function validateImage(file) {
   if (!extensions[file.type] || file.size <= 0 || file.size > 5 * 1024 * 1024) throw new Error('imageInvalid');
   return true;
 }
-export async function uploadImage(client, file, organizationId) {
+export async function uploadImage(client, file, organizationId, representedRole = '') {
   if (!validateImage(file)) return null;
-  const path = `${organizationId}/${crypto.randomUUID()}.${extensions[file.type]}`;
+  if (representedRole && !['supplier','importer','distributor'].includes(representedRole)) {
+    throw new Error('imageUploadError');
+  }
+  const prefix = representedRole
+    ? `${organizationId}/admin-control/${representedRole}/`
+    : `${organizationId}/`;
+  const path = `${prefix}${crypto.randomUUID()}.${extensions[file.type]}`;
   const {error} = await client.storage.from(imageBucket).upload(path,file,{contentType:file.type,upsert:false});
   if (error) throw new Error('imageUploadError');
   return path;

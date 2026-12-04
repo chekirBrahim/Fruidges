@@ -176,6 +176,91 @@ await as(6);assert(!(await skus()).includes('source'));
 await db.exec('reset role');
 await db.exec(await readFile(new URL('../supabase/14-order-workflow.sql',import.meta.url),'utf8'));
 await db.exec(await readFile(new URL('../supabase/15-order-reservation-overlap-fix.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../supabase/16-admin-control.sql',import.meta.url),'utf8'));
+await db.query('insert into auth.users values ($1)',[id(20)]);
+await db.query('insert into public.fruidges_organizations(id,name) values ($1,$2)',[id(20),'Admin Control supplier']);
+await db.query("insert into public.fruidges_memberships(user_id,organization_id,role,status) values ($1,$1,'supplier','active')",[id(20)]);
+await db.query('insert into auth.users values ($1)',[id(21)]);
+await db.query('insert into public.fruidges_organizations(id,name) values ($1,$2)',[id(21),'Admin Control importer']);
+await db.query("insert into public.fruidges_memberships(user_id,organization_id,role,status) values ($1,$1,'importer','active')",[id(21)]);
+assert.equal((await db.query('select name from public.fruidges_organizations where id=$1',[id(21)])).rows[0].name,'Admin Control importer');
+const legacyPhoto=`${id(20)}/unreferenced-existing.jpg`;
+await db.query("insert into storage.objects values ('fruidges-product-images',$1)",[legacyPhoto]);
+await as(1);
+const controlPhoto=`${id(20)}/admin-control/supplier/${id(51)}.jpg`;
+const importerPhoto=`${id(21)}/admin-control/importer/${id(52)}.jpg`;
+await db.query("insert into storage.objects values ('fruidges-product-images',$1)",[controlPhoto]);
+await db.query("insert into storage.objects values ('fruidges-product-images',$1)",[importerPhoto]);
+await assert.rejects(()=>db.query("insert into storage.objects values ('fruidges-product-images',$1)",[`${id(20)}/admin-control/importer/${id(53)}.jpg`]));
+assert.equal((await db.query('select name from storage.objects where name=$1',[controlPhoto])).rows.length,1,
+  'an admin can read an image for an active represented supplier');
+assert.equal((await db.query('select name from storage.objects where name=$1',[importerPhoto])).rows.length,1,
+  'an admin can read an image for an active represented importer');
+assert.equal((await db.query('select name from storage.objects where name=$1',[legacyPhoto])).rows.length,0,
+  'the former broad admin image-read policy cannot expose unrelated legacy uploads');
+await as(20);
+await db.query("insert into storage.objects values ('fruidges-product-images',$1)",[`${id(20)}/supplier-upload.jpg`]);
+await as(1);
+const controlProductValues={
+  sku:'ADMIN-CONTROL-SOURCE',name_en:'Control Apples',name_ar:'تفاح الإدارة',
+  origin_country:'TN',packaging:'Carton',net_weight_kg:10,stock_cartons:3,
+  price_per_carton:12,currency:'USD',price_term:'CIF',price_destination:'Kuwait',
+  photo_path:controlPhoto,fx_usd:1,fx_kwd:0.31,fx_date:'2026-11-20',
+  fx_source:'verified integration-test source'
+};
+const createdControlProduct=(await db.query(
+  'select public.fruidges_admin_control_product_action($1,$2,$3,$4,$5::jsonb) as product',
+  ['create','supplier',id(20),null,JSON.stringify(controlProductValues)]
+)).rows[0].product;
+const controlProduct=typeof createdControlProduct==='string'?JSON.parse(createdControlProduct):createdControlProduct;
+assert.equal(controlProduct.status,'draft');
+assert.equal(controlProduct.sales_channel,'source');
+assert.deepEqual(controlProduct.audience_roles,['importer'],'admin-as-supplier cannot change the default recipient audience');
+assert.equal(controlProduct.fx_usd,1,'Admin Control product creation stores the base-currency rate');
+assert.equal(Number(controlProduct.fx_kwd),0.31,'Admin Control product creation stores the validated KWD rate');
+assert.equal(controlProduct.fx_date,'2026-11-20','Admin Control product creation stores the conversion date');
+assert.equal(controlProduct.fx_source,'verified integration-test source','Admin Control product creation stores the conversion source');
+await db.query('select public.fruidges_admin_control_product_action($1,$2,$3,$4,$5::jsonb)',
+  ['update','supplier',id(20),controlProduct.id,JSON.stringify({price_per_carton:13,stock_cartons:4})]);
+await db.query('select public.fruidges_admin_control_product_action($1,$2,$3,$4,$5::jsonb)',
+  ['publish','supplier',id(20),controlProduct.id,'{}']);
+await assert.rejects(()=>db.query(
+  'select public.fruidges_admin_control_product_action($1,$2,$3,$4,$5::jsonb)',
+  ['create','supplier',id(4),null,JSON.stringify(controlProductValues)]
+),/admin_control_actor_unavailable/);
+await as(2);
+await assert.rejects(()=>db.query(
+  'select public.fruidges_admin_control_product_action($1,$2,$3,$4,$5::jsonb)',
+  ['create','supplier',id(20),null,JSON.stringify({...controlProductValues,sku:'NOT-ADMIN'})]
+),/admin_required/);
+await as(1);
+const controlOrderItems=JSON.stringify([{product_id:controlProduct.id,cartons:1}]);
+const controlOrder=(await db.query(
+  'select public.fruidges_admin_control_create_orders($1,$2,$3::jsonb,$4) as orders',
+  [id(21),'importer',controlOrderItems,id(151)]
+)).rows[0].orders[0];
+assert(controlOrder,'an admin can submit an order in an active importer organization');
+assert.equal((await db.query('select admin_control_actor from public.fruidges_orders where id=$1',[controlOrder.id])).rows[0].admin_control_actor,id(1));
+const repeatedControlOrder=(await db.query(
+  'select public.fruidges_admin_control_create_orders($1,$2,$3::jsonb,$4) as orders',
+  [id(21),'importer',controlOrderItems,id(151)]
+)).rows[0].orders[0];
+assert.equal(repeatedControlOrder.id,controlOrder.id,'admin retries do not duplicate orders or reservations');
+await assert.rejects(()=>db.query(
+  'select public.fruidges_admin_control_create_orders($1,$2,$3::jsonb,$4)',
+  [id(3),'supplier',controlOrderItems,id(152)]
+),/admin_control_buyer_required/);
+await db.query('select public.fruidges_admin_control_respond_to_order($1,$2,$3,$4)',
+  ['importer',id(21),controlOrder.id,'cancel']);
+assert.equal((await db.query("select stock_cartons from public.fruidges_products where sku='ADMIN-CONTROL-SOURCE'")).rows[0].stock_cartons,4);
+const controlAudit=(await db.query(
+  "select action,admin_user_id,represented_role,represented_organization_id from public.fruidges_admin_control_audit where entity_id=$1 order by id",
+  [controlProduct.id]
+)).rows;
+assert.deepEqual(controlAudit.map(row=>row.action),['product.create','product.update','product.publish']);
+assert(controlAudit.every(row=>row.admin_user_id===id(1)&&row.represented_role==='supplier'&&row.represented_organization_id===id(20)));
+await as(4);
+assert.equal((await db.query('select id from public.fruidges_admin_control_audit')).rows.length,0,'non-admin actors cannot read admin audit history');
 await as(1);
 await db.query(`insert into public.fruidges_products
  (organization_id,sku,name_en,name_ar,origin_country,packaging,net_weight_kg,stock_cartons,price_per_carton,currency,price_term,price_destination,status,sales_channel)
@@ -229,7 +314,7 @@ assert.deepEqual((await db.query('select reference from public.fruidges_orders')
 await as(10);
 assert.equal((await db.query('select id from public.fruidges_orders')).rows.length,0,'a different distributor cannot see these orders');
 await as(1);
-assert.equal((await db.query('select id from public.fruidges_orders')).rows.length,3,'admin can see every seller-specific order');
+assert.equal((await db.query('select id from public.fruidges_orders')).rows.length,4,'admin can see the three regular orders and the Admin Control order');
 
 await as(3);
 await assert.rejects(
