@@ -1,3 +1,4 @@
+import './admin-template.css';
 import {marketRoles, sellerRoles, audienceRoles, marketRoleLabels} from './market-access.js';
 import {mountExcelImport} from './excel-import.js';
 import {mountAdminUsers} from './admin-panel.js';
@@ -1680,6 +1681,11 @@ function renderAdminControl() {
   if(!host||!host.isConnected||current?.membership.role!=='admin')return;
   mountAdminControl(host,{
     client,language,organizations,products,productsLoaded,productsError,
+    adminViews:adminViews.map(([id,label])=>({id,label:t(label)})),activeAdminView,
+    template:true,identity:current.user?.user_metadata?.full_name||current.user?.email||current.email||'',
+    setLanguage:next=>{language=next;show();},
+    openMenu:()=>setWorkspaceMenu(true),
+    openAccounts:()=>{activeAdminView='accounts';show();},
     directoryLoaded,directoryLoading,directoryError,
     isCurrent:()=>current?.membership.role==='admin'&&host.isConnected,
     refreshProducts:()=>loadProducts()
@@ -1839,8 +1845,10 @@ function show(message = '') {
           <button id="submit" type="submit">${escapeHtml(t('login'))}</button>
         </form>
       </section>`;
-  root.innerHTML = gulfPageMarkup(root.innerHTML);
-  root.classList.toggle('gulf-full-page', true);
+  const adminTemplatePage=current?.membership.role==='admin'&&activeAdminView==='admin-control';
+  root.classList.toggle('admin-template-page',adminTemplatePage);
+  if(!adminTemplatePage) root.innerHTML = gulfPageMarkup(root.innerHTML);
+  root.classList.toggle('gulf-full-page', !adminTemplatePage);
   const footer = document.getElementById('gulf-footer');
   if (footer) footer.innerHTML = gulfFooterMarkup();
   const topNav = document.getElementById('gulf-topnav');

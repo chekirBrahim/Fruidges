@@ -2,6 +2,7 @@ import { mountExcelImport } from './excel-import.js';
 import { escapeHtml, formatMoney, formatPricePerKg } from './catalog-format.js';
 import { uploadImage, validateImage } from './product-images.js';
 import { buyerWhatsAppText, createBuyerOrderPdf } from './buyer-order.js';
+import { adminTemplate, parsePriceCsv } from './admin-template.js';
 
 const roles = ['supplier','importer','distributor','horeca'];
 const channels = {supplier:'source',importer:'resale',distributor:'distribution'};
@@ -125,6 +126,7 @@ const messages = {
 };
 
 let selectedRole = 'supplier';
+let templateUi = {origin:'',category:'',search:'',mode:'compact',distributor:'pricing'};
 let selectedOrganizationId = '';
 let activeTab = 'offers';
 let originFilters = {};
@@ -145,6 +147,7 @@ let cartPdfState = null;
 let cartPdfRequest = 0;
 
 export function resetAdminControl() {
+  templateUi = {origin:'',category:'',search:'',mode:'compact',distributor:'pricing'};
   selectedRole = 'supplier';
   selectedOrganizationId = '';
   activeTab = 'offers';
@@ -565,6 +568,16 @@ function renderMarkup(host, options, organizations, pdfState) {
   else if (activeTab==='market') content=marketPanel(options.products,organization,language,t);
   else if (activeTab==='cart'&&selectedRole==='importer') content=importerCartPanel(options.products,organization,language,t,pdfState);
   else content=ordersPanel(organization,language,t);
+  if(options.template) {
+    const adminNavigation=Array.isArray(options.adminViews)?`<nav class="admin-nav ac-admin-navigation" aria-label="${language==='ar'?'قائمة تنقل المدير':'Administrator navigation'}">${options.adminViews.map(item=>`<button type="button" data-admin-view="${escapeHtml(item.id)}"${item.id===options.activeAdminView?' aria-current="page"':''} ${operationBusy?'disabled':''}>${escapeHtml(item.label)}</button>`).join('')}</nav>`:'';
+    return adminTemplate({
+    role:selectedRole,organization,organizations,products:channelProducts(options.products,organization),
+    available:organization?options.products.filter(p=>p.status==='published'&&p.organization_id!==organization.id&&Array.isArray(p.audience_roles)&&p.audience_roles.includes(selectedRole)):[],
+    selected:selectedCart,language,ui:templateUi,busy:operationBusy,status:dataStatus,statusLabel:dataStatusLabel,
+    legacy:content,tab:activeTab,identity:options.identity,
+    notice:adminNavigation+(statusMessage?`<p role="${statusError?'alert':'status'}" class="${statusError?'error':'notice'}">${escapeHtml(statusMessage)}</p>`:'')
+    });
+  }
   return `<section class="admin-control-shell" lang="${language}" dir="${language==='ar'?'rtl':'ltr'}">
     <header class="admin-control-overview">
       <div><span class="admin-control-eyebrow">${escapeHtml(t('workspaceEyebrow'))}</span>
@@ -696,6 +709,12 @@ export function mountAdminControl(host, options) {
   const orgs=activeOrganizations(organizations,selectedRole);
   if(!orgs.some(org=>org.id===selectedOrganizationId))selectedOrganizationId=orgs[0]?.id||'';
   const q=selector=>host.querySelector(selector);
+  const openTemplateModal=html=>{
+    const modal=q('[data-template-modal]');
+    if(!modal)return;
+    q('[data-template-modal-content]').innerHTML=html;
+    modal.showModal();
+  };
   const mountOfferExcelImport=()=>{
     if(activeTab!=='offers'||!channels[selectedRole])return;
     const excelHost=q('[data-excel-import]');
@@ -822,11 +841,78 @@ export function mountAdminControl(host, options) {
   host.addEventListener('click',async event=>{
     const roleButton=event.target.closest('[data-role]');
     if(!isAlive())return;
+    if(options.template){
+      const target=event.target;
+      const close=target.closest('[data-template-close]');
+      if(close){q('[data-template-modal]')?.close();return;}
+      const mode=target.closest('[data-template-mode]');
+      const origin=target.closest('[data-template-origin]');
+      const category=target.closest('[data-template-category]');
+      const distributor=target.closest('[data-template-distributor]');
+      if(mode||origin||category||distributor){
+        if(mode)templateUi.mode=mode.dataset.templateMode;
+        if(origin)templateUi.origin=origin.dataset.templateOrigin;
+        if(category)templateUi.category=category.dataset.templateCategory;
+        if(distributor)templateUi.distributor=distributor.dataset.templateDistributor;
+        render();return;
+      }
+      const lang=target.closest('[data-template-language]');
+      if(lang){templateUi.display=lang.dataset.templateLanguage;options.setLanguage?.(lang.dataset.templateLanguage==='ar'?'ar':'en');return;}
+      if(target.closest('[data-template-menu]')){q('[data-template-drawer]')?.showModal();return;}
+      if(target.closest('[data-template-drawer-close]')){q('[data-template-drawer]')?.close();return;}
+      if(target.closest('[data-template-admin-menu]')){options.openMenu?.();return;}
+      const dialog=target.closest('[data-template-dialog]');
+      if(dialog){
+        if(dialog.dataset.templateDialog==='access'){
+          q('[data-template-drawer]')?.close();
+          const label=(en,ar)=>language==='ar'?ar:en;
+          const input=(en,ar,type='text')=>`<label class="field">${label(en,ar)}<input class="input" type="${type}" disabled></label>`;
+          openTemplateModal(`<span class="badge badge-mint">B2B Trade Onboarding</span><h2>${label('Request Platform Access','طلب انضمام')}</h2><p>${label('Public applications are not configured. Accounts are managed by the administrator.','طلبات الانضمام غير مهيأة. يدير المسؤول الحسابات.')}</p><fieldset disabled class="form-grid">${input('Company Name','اسم الشركة')}<div class="form-grid cols-2">${input('Contact Name','اسم المسؤول')}${input('Email','البريد الإلكتروني','email')}${input('WhatsApp Number','رقم واتساب')}<label>${label('Role / Portal Type','الدور')}<select class="select">${roles.map(r=>`<option>${escapeHtml(t(r))}</option>`).join('')}</select></label>${input('Country / Kuwait Governorate','البلد / المحافظة')}<label>${label('Est. Weekly Volume','الحجم الأسبوعي المتوقع')}<select class="select"><option>500–1,000 KG</option><option>1,000–3,000 KG</option><option>3,000+ KG</option></select></label></div><button disabled class="btn btn-primary">${label('Submit B2B Application','إرسال طلب الانضمام')}</button></fieldset>`);return;
+        }
+        if(dialog.dataset.templateDialog==='import'){
+          openTemplateModal(`<h2>${language==='ar'?'تحديث أسعار CIF USD بالجملة':'Excel / CSV CIF USD Batch Price Updater'}</h2><p>${language==='ar'?'الأسعار للمورد المحدد فقط. لا تتغير العملة أو الكميات.':'Updates prices for the selected supplier only. Currency and stock remain unchanged.'}</p><form data-template-csv><div class="flex gap-2 mb-3"><button type="button" class="btn btn-mint" disabled>${language==='ar'?'بيانات تجريبية غير متاحة':'Sample data unavailable'}</button><button type="button" class="btn btn-outline" data-template-csv-download>${language==='ar'?'تنزيل نموذج CSV':'Download CSV Template'}</button><label class="btn btn-outline">${language==='ar'?'تحميل CSV':'Upload .CSV File'}<input type="file" accept=".csv,text/csv" data-template-csv-file></label></div><textarea class="textarea" name="csv" rows="6" required placeholder="SKU,CIF_USD" aria-label="CSV"></textarea><p data-template-csv-status role="status"></p><div class="flex justify-between"><button type="button" class="btn btn-outline" data-template-close>${language==='ar'?'إلغاء':'Cancel'}</button><button type="submit" class="btn btn-primary">${language==='ar'?'تطبيق تحديث الأسعار':'Apply Batch Price Update'}</button></div></form><h3 class="mt-3">${language==='ar'?'سجل تحديث الأسعار':'Batch Update Audit Log'}</h3><p>${language==='ar'?'العمليات المسجلة محفوظة على الخادم.':'Completed operations are audited on the server.'}</p>`);return;
+        }
+        openTemplateModal(`<h2>${language==='ar'?'جدولة طلب':'Schedule PO'}</h2><p>${language==='ar'?'جدولة الشحنات غير مهيأة.':'Shipment scheduling is not configured.'}</p><fieldset disabled><label>PO<input class="input"></label><label>ETA<input type="date" class="input"></label><label>${language==='ar'?'مرجع الرحلة':'Flight reference'}<input class="input"></label><button disabled>${language==='ar'?'حفظ':'Save'}</button></fieldset>`);return;
+      }
+      if(target.closest('[data-template-csv-download]')){
+        const url=URL.createObjectURL(new Blob(['SKU,CIF_USD\r\n'],{type:'text/csv'}));const a=document.createElement('a');a.href=url;a.download='price-template.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return;
+      }
+      const edit=target.closest('[data-template-edit]');
+      if(edit){
+        const product=options.products.find(p=>p.id===edit.dataset.templateEdit&&p.organization_id===selectedOrganizationId);
+        if(product){openTemplateModal(renderProduct(product,language,t));const form=q('[data-template-modal-content] [data-edit-form]');if(form)form.hidden=false;}
+        return;
+      }
+      const detail=target.closest('[data-template-detail]');
+      if(detail){
+        const p=options.products.find(p=>p.id===detail.dataset.templateDetail);if(!p)return;
+        const selected=cart[`${selectedRole}:${selectedOrganizationId}`]||{};
+        openTemplateModal(`<h2>${escapeHtml(p.name_en)}</h2><p lang="ar">${escapeHtml(p.name_ar)}</p><p>${escapeHtml(p.sku)} · ${escapeHtml(p.packaging)} · ${escapeHtml(p.net_weight_kg)} kg</p>${p.imageUrl?`<img class="ac-detail-photo" src="${escapeHtml(p.imageUrl)}" alt="${escapeHtml(p.name_en)}">`:''}<div class="ac-prices"><div>${escapeHtml(formatMoney(p.price_per_carton,p.currency))}</div><div>${escapeHtml(formatPricePerKg(p.price_per_carton,p.net_weight_kg,p.currency))}</div><div>${escapeHtml(p.price_term)}</div></div><p>${language==='ar'?'المخزون':'Available stock'}: ${escapeHtml(p.stock_cartons)}</p><div class="ac-formula">${language==='ar'?'السعر السابق والتكلفة النهائية: غير متاحين':'Old Price vs New Price · Landed cost: unavailable'}</div><label>${escapeHtml(t('cartQuantity'))}<input class="input" type="number" min="0" max="${escapeHtml(p.stock_cartons)}" step="1" data-cart-quantity="${escapeHtml(p.id)}" value="${Number(selected[p.id]||0)}"></label><label>${language==='ar'?'ملاحظة المشتري':'Buyer Note for PO'}<input class="input" disabled placeholder="${language==='ar'?'غير مهيأ':'Not configured'}"></label><button type="button" class="btn btn-primary mt-3" data-template-close>${language==='ar'?'تم':'Done'}</button>`);return;
+      }
+      if(target.closest('[data-template-clear]')){cart[`${selectedRole}:${selectedOrganizationId}`]={};checkoutKeys[`${selectedRole}:${selectedOrganizationId}`]=crypto.randomUUID();render();return;}
+      const selected=cart[`${selectedRole}:${selectedOrganizationId}`]||{};
+      const lines=options.products.filter(p=>Number(selected[p.id]||0)>0);
+      const plain=lines.map(p=>`${p.sku} · ${p.name_en} / ${p.name_ar} · ${selected[p.id]} × ${formatMoney(p.price_per_carton,p.currency)}`).join('\n');
+      if(target.closest('[data-template-copy]')){try{await navigator.clipboard.writeText(plain);setNotice(language==='ar'?'تم نسخ المسودة.':'Draft copied.');}catch{setNotice(language==='ar'?'تعذر النسخ.':'Could not copy.',true);}render();return;}
+      if(target.closest('[data-template-email]')){window.location.href=`mailto:?subject=${encodeURIComponent('Fruidges · PO draft')}&body=${encodeURIComponent(plain)}`;return;}
+      if(target.closest('[data-template-wa]')){window.open(`https://wa.me/?text=${encodeURIComponent(plain)}`,'_blank','noopener');return;}
+      if(target.closest('[data-template-print]')){
+        const area=q('#print-area');if(area)area.innerHTML=`<h1>Fruidges — ${escapeHtml(t('cart'))}</h1><p>${escapeHtml(selectedOrganization(organizations)?.name||'')}</p><table class="print-table"><thead><tr><th>SKU</th><th>${escapeHtml(t('name'))}</th><th>${escapeHtml(t('cartQuantity'))}</th><th>${escapeHtml(t('price'))}</th></tr></thead><tbody>${lines.map(p=>`<tr><td>${escapeHtml(p.sku)}</td><td>${escapeHtml(p.name_en)} / ${escapeHtml(p.name_ar)}</td><td>${selected[p.id]}</td><td>${escapeHtml(formatMoney(p.price_per_carton,p.currency))}</td></tr>`).join('')}</tbody></table>`;
+        window.print();return;
+      }
+      if(target.closest('[data-template-export]')){
+        const rows=channelProducts(options.products,selectedOrganization(organizations));
+        const csvCell=value=>'"'+String(value??'').replace(/^[=+@-]/,"'$&").replace(/"/g,'""')+'"';
+        const text=[['SKU','Name EN','Name AR','Price','Currency','Net KG','Stock'],...rows.map(p=>[p.sku,p.name_en,p.name_ar,p.price_per_carton,p.currency,p.net_weight_kg,p.stock_cartons])].map(r=>r.map(csvCell).join(',')).join('\r\n');
+        const url=URL.createObjectURL(new Blob(['\uFEFF'+text],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='fruidges-price-list.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return;
+      }
+    }
     if(operationBusy&&(roleButton||event.target.closest('[data-organization]')))return;
     if(roleButton){
       selectedRole=roleButton.dataset.role;
       selectedOrganizationId='';
       activeTab='offers';
+      templateUi={origin:'',category:'',search:'',mode:'compact',distributor:'pricing'};
       statusMessage='';
       mountAdminControl(host,options);
       return;
@@ -954,8 +1040,16 @@ export function mountAdminControl(host, options) {
       finally{operationBusy=false;if(host.isConnected&&options.isCurrent())mountAdminControl(host,options);}
     }
   });
-  host.addEventListener('change',event=>{
+  host.addEventListener('change',async event=>{
     if(!isAlive())return;
+    if(options.template){
+      const csvFile=event.target.closest('[data-template-csv-file]');
+      if(csvFile){const file=csvFile.files?.[0];if(file&&file.size<=1000000){const text=await file.text();if(isAlive()&&q('[name="csv"]'))q('[name="csv"]').value=text;}return;}
+      const org=event.target.closest('[data-template-organization]');
+      if(org&&!operationBusy){selectedOrganizationId=org.value;ordersKey='';ordersLoaded=false;mountAdminControl(host,options);return;}
+      const search=event.target.closest('[data-template-search]');
+      if(search){templateUi.search=search.value;render();return;}
+    }
     const quantity=event.target.closest('[data-cart-quantity]');
     if(!quantity)return;
     const value=quantity.value.trim();
@@ -976,6 +1070,24 @@ export function mountAdminControl(host, options) {
   });
   host.addEventListener('submit',async event=>{
     if(!isAlive())return;
+    if(options.template&&event.target.closest('[data-template-csv]')){
+      event.preventDefault();if(operationBusy)return;
+      const form=event.target,notice=form.querySelector('[data-template-csv-status]'),submit=form.querySelector('[type="submit"]');
+      let count=0;
+      try{
+        const rows=parsePriceCsv(new FormData(form).get('csv'),channelProducts(options.products,selectedOrganization(organizations)));
+        operationBusy=true;submit.disabled=true;
+        for(const row of rows){
+          if(!isAlive())break;
+          const {error}=await client.rpc('fruidges_admin_control_product_action',{p_action:'update',p_role:selectedRole,p_organization:selectedOrganizationId,p_product:row.product.id,p_values:{price_per_carton:row.price}});
+          if(error)throw new Error('The server could not update this price.');count++;
+        }
+        setNotice(language==='ar'?`تم تحديث ${count} سعر.`:`Updated ${count} prices.`);
+        await options.refreshProducts();
+      }catch(error){if(notice)notice.textContent=language==='ar'?`تم تحديث ${count} صف. تحقق من الملف والصلاحيات قبل إعادة المحاولة.`:`${count} rows updated. ${error.message} Check the file before retrying.`;}
+      finally{operationBusy=false;if(submit)submit.disabled=false;}
+      return;
+    }
     const create=event.target.closest('[data-create-product]');
     const edit=event.target.closest('[data-edit-form]');
     if(!create&&!edit)return;
