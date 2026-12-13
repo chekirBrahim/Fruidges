@@ -14,11 +14,18 @@ export function parseCreateUserRequest(body) {
   if (!assignableRoles.includes(role)) throw new Error('invalid_role');
   const organizationName = typeof body.organizationName === 'string' ? body.organizationName.trim() : '';
   const organizationId = typeof body.organizationId === 'string' ? body.organizationId.trim() : '';
+  const countryCode = typeof body.countryCode === 'string' ? body.countryCode.trim().toUpperCase() : '';
   if (Boolean(organizationName) === Boolean(organizationId) || organizationName.length > 200 ||
       (organizationId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(organizationId))) {
     throw new Error('invalid_organization');
   }
-  return { email, role, organizationName: organizationName || null, organizationId: organizationId || null };
+  if ((organizationName && !/^[A-Z]{2}$/.test(countryCode)) || (organizationId && countryCode)) {
+    throw new Error('invalid_country');
+  }
+  return {
+    email, role, organizationName: organizationName || null, organizationId: organizationId || null,
+    countryCode: countryCode || null
+  };
 }
 
 export function canManageUsers(membership, userId) {

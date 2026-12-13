@@ -18,12 +18,19 @@ export async function createUserWithSetupLink(client, email, role, organization 
 
   const organizationName = String(organization.organizationName || '').trim();
   const organizationId = String(organization.organizationId || '').trim();
+  const countryCode = String(organization.countryCode || '').trim().toUpperCase();
   if (Boolean(organizationName) === Boolean(organizationId) || organizationName.length > 200 ||
       (organizationId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(organizationId))) {
     throw new AdminUserError('invalidAccount');
   }
+  if ((organizationName && !/^[A-Z]{2}$/.test(countryCode)) || (organizationId && countryCode)) {
+    throw new AdminUserError(organizationName ? 'invalidCountry' : 'invalidAccount');
+  }
   const { data, error } = await client.functions.invoke('admin-create-user', {
-    body: { email: normalizedEmail, role, organizationName: organizationName || null, organizationId: organizationId || null }
+    body: {
+      email: normalizedEmail, role, organizationName: organizationName || null,
+      organizationId: organizationId || null, countryCode: countryCode || null
+    }
   });
   if (error) {
     const status = error.context?.status;
@@ -31,6 +38,8 @@ export async function createUserWithSetupLink(client, email, role, organization 
       : status === 403 ? 'adminDenied'
       : status === 409 ? 'emailExists'
       : status === 429 ? 'linkRateLimited'
+      : status === 422 ? 'invalidCountry'
+      : status === 400 ? 'invalidAccount'
       : 'createUserError';
     throw new AdminUserError(code);
   }
