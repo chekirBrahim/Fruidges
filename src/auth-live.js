@@ -1,6 +1,6 @@
 import './admin-template.css';
 import {marketRoles, sellerRoles, audienceRoles, marketRoleLabels} from './market-access.js';
-import {mountExcelImport} from './excel-import.js';
+import {mountExcelImport, countryOptionsFor} from './excel-import.js';
 import {mountAdminUsers} from './admin-panel.js';
 import {mountAdminControl,resetAdminControl} from './admin-control.js';
 import {uploadImage, validateImage, withImageUrls} from './product-images.js';
@@ -10,6 +10,7 @@ import { createUserWithSetupLink } from './admin-users.js';
 import { escapeHtml, formatMoney, formatPricePerKg, formatConverted, fxForm, fxFields } from './catalog-format.js';
 import { buyerOrderPrintHtml, buyerWhatsAppText, createBuyerOrderDocx, createBuyerOrderPdf } from './buyer-order.js';
 import { hasBuyerOriginMapCoordinates, mountBuyerOriginMap } from './buyer-map.js';
+import { formatKuwaitDateTime, parseSupplierOrderSettings, toKuwaitDateTimeInput } from './supplier-order-settings.js';
 
 const authFlow = new URLSearchParams(location.hash.slice(1)).get('type')
   || new URLSearchParams(location.search).get('type');
@@ -21,7 +22,13 @@ const client = createClient('https://otaodwohbksacvbheshd.supabase.co',
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
   });
 
-const productFields = 'id,organization_id,sales_channel,sku,name_en,name_ar,category_en,category_ar,origin_country,packaging,net_weight_kg,stock_cartons,price_per_carton,currency,price_term,price_destination,photo_path,photo_status,status,audience_roles,audience_override,created_at,fx_usd,fx_kwd,fx_date,fx_source';
+const productFields = 'id,organization_id,sales_channel,sku,name_en,name_ar,category_en,category_ar,origin_country,packaging,net_weight_kg,stock_cartons,price_per_carton,currency,price_term,price_destination,photo_path,photo_status,status,audience_roles,audience_override,is_best_price,is_new_item,is_price_down,created_at,fx_usd,fx_kwd,fx_date,fx_source';
+const productIndicatorOptions = [
+  {field:'is_best_price',icon:'🔥',label:'bestPrice'},
+  {field:'is_new_item',icon:'🌟',label:'newItem'},
+  {field:'is_price_down',icon:'🔻',label:'priceDown',variant:'down'}
+];
+const productIndicatorFields = productIndicatorOptions.map(item=>item.field);
 
 const text = {
   en: {
@@ -100,7 +107,7 @@ const text = {
     productAudience:'Visible to (choose one or more roles)',productAudienceHint:'After publication, active accounts with any selected role can view this offer.',audienceRequired:'Select at least one audience role.',
     publishProduct:'Publish', publishingProduct:'Publishing…', publishError:'Publication failed. Refresh the catalogue and try again.',
     productImage:'Product image (optional)', imageHint:'JPG, PNG or WebP · Maximum 5 MB', imageInvalid:'Choose a JPG, PNG or WebP image up to 5 MB.', imageUploadError:'Image upload failed. Check storage configuration and try again.', imageUnavailable:'Image unavailable. Refresh the catalogue.', unknownChannel:'Unclassified audience',
-    organizationName:'New company name (leave empty for an existing company)', organizationId:'Existing company ID (leave empty for a new company)', salesChannel:'Offer audience', source:'Importers / Wholesalers', resale:'Buyers / Distributors',
+    organizationName:'New company name (leave empty for an existing company)', organizationId:'Existing company ID (leave empty for a new company)', organizationCountry:'Country of the new organization', selectOrganizationCountry:'Select a country', newCompanyCountryHint:'Required when creating a new organization.', existingCompanyCountryHint:'An existing organization keeps its saved country. Change it in the company directory.', salesChannel:'Offer audience', source:'Importers / Wholesalers', resale:'Buyers / Distributors',
     title:'Welcome to Fruidges', intro:'Sign in to your professional workspace.',
     email:'Email address', password:'Password', login:'Sign in', busy:'Connecting…',
     logout:'Sign out', preview:'Open the separate demo',
@@ -145,6 +152,27 @@ const text = {
     countrySaved:'Company country saved.',
     countrySaveError:'Could not save the country. Verify the code and try again.',
     countryCodeInvalid:'Enter a valid two-letter country code.',
+    supplierOrderMinimums:'Supplier order minimums',
+    supplierSettingsTitle:'Supplier order and shipment settings',
+    supplierMinimumsHelp:'Optional supplier-wide order thresholds and shipment schedule. Leave any unused field empty.',
+    preOrderCutoff:'Pre-order cut-off date and time',
+    kuwaitArrivalEta:'Kuwait arrival ETA',
+    coldChainFlightReference:'Cold-chain flight / ULD reference',
+    kuwaitTime:'Kuwait time',
+    minimumOrderQuantity:'Minimum order quantity',
+    minimumOrderPallets:'Minimum order pallets',
+    minimumCartons:'cartons',
+    minimumPallets:'pallets',
+    minimumNotConfigured:'Not configured',
+    minimumLoading:'Loading supplier order settings…',
+    minimumLoadError:'Supplier order settings are unavailable. Confirm migration 19 is applied.',
+    minimumSave:'Save supplier settings',
+    minimumSaving:'Saving…',
+    minimumSaved:'Supplier order settings saved.',
+    minimumSaveError:'Could not save supplier order settings. Check your permissions and migration 19.',
+    minimumInvalid:'Enter positive whole numbers, valid dates and times, and a reference of at most 160 characters.',
+    bestPrice:'Best price',newItem:'New item',priceDown:'Price reduced',productIndicators:'Product highlights',
+    productIndicatorSaved:'Product highlight updated.',productIndicatorSaveError:'Could not update the product highlight.',
     members:'Accounts', activeMembers:'Active', pendingMembers:'Pending',
     suspendedMembers:'Suspended',
     catalogLoading:'Loading products from Supabase…',
@@ -174,6 +202,7 @@ const text = {
     linkRateLimited:'Link creation is temporarily limited. Try again later.',
     adminDenied:'Only an active administrator can create accounts.',
     invalidAccount:'Enter a valid email address and role.',
+    invalidCountry:'Select a valid country for the new organization.',
     setupPassword:'Set your password',
     setupPasswordIntro:'Choose a password to finish setting up your account.',
     newPassword:'New password', confirmPassword:'Confirm password',
@@ -258,7 +287,7 @@ const text = {
     productAudience:'مرئي لـ (اختر دوراً أو أكثر)',productAudienceHint:'بعد النشر، يمكن للحسابات النشطة ذات أي دور محدد مشاهدة هذا العرض.',audienceRequired:'اختر دوراً واحداً على الأقل لجمهور المنتج.',
     publishProduct:'نشر', publishingProduct:'جارٍ النشر…', publishError:'تعذر النشر. حدّث الكتالوج وحاول مجدداً.',
     productImage:'صورة المنتج (اختياري)', imageHint:'JPG أو PNG أو WebP · الحد الأقصى 5 ميغابايت', imageInvalid:'اختر صورة JPG أو PNG أو WebP لا تتجاوز 5 ميغابايت.', imageUploadError:'تعذر رفع الصورة. تحقق من إعدادات التخزين وحاول مجدداً.', imageUnavailable:'الصورة غير متاحة. حدّث الكتالوج.', unknownChannel:'جمهور غير مصنف',
-    organizationName:'اسم الشركة الجديدة (اتركه فارغاً لشركة موجودة)', organizationId:'معرّف الشركة الموجودة (اتركه فارغاً لشركة جديدة)', salesChannel:'الجمهور المستهدف', source:'المستوردون / تجار الجملة', resale:'المشترون / الموزعون',
+    organizationName:'اسم الشركة الجديدة (اتركه فارغاً لشركة موجودة)', organizationId:'معرّف الشركة الموجودة (اتركه فارغاً لشركة جديدة)', organizationCountry:'بلد المؤسسة الجديدة', selectOrganizationCountry:'اختر بلداً', newCompanyCountryHint:'مطلوب عند إنشاء مؤسسة جديدة.', existingCompanyCountryHint:'تحتفظ المؤسسة الموجودة ببلدها المسجل. غيّره من دليل الشركات.', salesChannel:'الجمهور المستهدف', source:'المستوردون / تجار الجملة', resale:'المشترون / الموزعون',
     title:'مرحباً بك في Fruidges', intro:'سجّل الدخول إلى مساحة عملك المهنية.',
     email:'البريد الإلكتروني', password:'كلمة المرور', login:'تسجيل الدخول',
     busy:'جارٍ الاتصال…', logout:'تسجيل الخروج', preview:'فتح النسخة التجريبية المنفصلة',
@@ -303,6 +332,27 @@ const text = {
     countrySaved:'تم حفظ بلد الشركة.',
     countrySaveError:'تعذر حفظ البلد. تحقق من الرمز وحاول مجدداً.',
     countryCodeInvalid:'أدخل رمز بلد صالحاً مكوناً من حرفين.',
+    supplierOrderMinimums:'الحدود الدنيا لطلبات المورد',
+    supplierSettingsTitle:'إعدادات طلبات وشحن المورد',
+    supplierMinimumsHelp:'حدود اختيارية للطلبات وجدول الشحن على مستوى المورد. اترك أي حقل غير مستخدم فارغاً.',
+    preOrderCutoff:'تاريخ ووقت إغلاق الطلب المسبق',
+    kuwaitArrivalEta:'الوقت المتوقع للوصول إلى الكويت',
+    coldChainFlightReference:'مرجع رحلة الشحن المبرد / وحدة التحميل',
+    kuwaitTime:'بتوقيت الكويت',
+    minimumOrderQuantity:'الحد الأدنى لكمية الطلب',
+    minimumOrderPallets:'الحد الأدنى لعدد الطبالي',
+    minimumCartons:'كراتين',
+    minimumPallets:'طبالي',
+    minimumNotConfigured:'غير محدد',
+    minimumLoading:'جارٍ تحميل إعدادات طلب المورد…',
+    minimumLoadError:'إعدادات طلب المورد غير متاحة. تحقق من تطبيق الترحيل 19.',
+    minimumSave:'حفظ إعدادات المورد',
+    minimumSaving:'جارٍ الحفظ…',
+    minimumSaved:'تم حفظ إعدادات طلب المورد.',
+    minimumSaveError:'تعذر حفظ إعدادات المورد. تحقق من الصلاحيات والترحيل 19.',
+    minimumInvalid:'أدخل أعداداً صحيحة موجبة وتواريخ وأوقات صالحة ومرجعاً لا يتجاوز 160 حرفاً.',
+    bestPrice:'أفضل سعر',newItem:'منتج جديد',priceDown:'انخفاض السعر',productIndicators:'مميزات المنتج',
+    productIndicatorSaved:'تم تحديث ميزة المنتج.',productIndicatorSaveError:'تعذر تحديث ميزة المنتج.',
     members:'الحسابات', activeMembers:'نشط', pendingMembers:'قيد الانتظار',
     suspendedMembers:'موقوف',
     catalogLoading:'جارٍ تحميل المنتجات من Supabase…',
@@ -335,6 +385,7 @@ const text = {
     linkRateLimited:'تم تقييد إنشاء الروابط مؤقتاً. حاول لاحقاً.',
     adminDenied:'يمكن للمسؤول النشط فقط إنشاء الحسابات.',
     invalidAccount:'أدخل بريداً إلكترونياً صالحاً ودوراً صحيحاً.',
+    invalidCountry:'اختر بلداً صالحاً للمؤسسة الجديدة.',
     setupPassword:'تعيين كلمة المرور',
     setupPasswordIntro:'اختر كلمة مرور لإكمال إعداد حسابك.',
     newPassword:'كلمة المرور الجديدة',
@@ -353,9 +404,16 @@ let checking = false;
 let revision = 0;
 let busy = false;
 let products = [];
+const productIndicatorsSaving = new Set();
 let productsLoading = false;
 let productsLoaded = false;
 let productsError = '';
+let supplierOrderMinimums = [];
+let supplierOrderMinimumsLoaded = false;
+let supplierOrderMinimumsError = false;
+let supplierMinimumsSaving = false;
+let supplierMinimumsMessage = '';
+let supplierMinimumsMessageError = false;
 let setupLink = '';
 let activeAdminView = 'admin-control';
 let productPage=0;
@@ -392,6 +450,12 @@ function clearWorkspace() {
   productsLoading = false;
   productsLoaded = false;
   productsError = '';
+  supplierOrderMinimums = [];
+  supplierOrderMinimumsLoaded = false;
+  supplierOrderMinimumsError = false;
+  supplierMinimumsSaving = false;
+  supplierMinimumsMessage = '';
+  supplierMinimumsMessageError = false;
   setupLink = '';
   activeAdminView = 'admin-control';
   productPage=0;productFormOpen=false;
@@ -552,7 +616,7 @@ function workspaceIdentityMarkup() {
   </div>`;
 }
 
-root.addEventListener('click', event => {
+root.addEventListener('click', async event => {
   if (event.target.closest('[data-workspace-menu-close]')) {
     setWorkspaceMenu(false, true);
     return;
@@ -683,6 +747,33 @@ root.addEventListener('click', event => {
     setBuyerStatus('buyerRemovedFromCart');
     return;
   }
+  const indicatorButton=event.target.closest('[data-product-indicator]');
+  if(indicatorButton) {
+    const productId=String(indicatorButton.dataset.productId||'');
+    const field=String(indicatorButton.dataset.productIndicator||'');
+    const product=products.find(row=>row.id===productId);
+    if(!product||!productIndicatorFields.includes(field)||current?.membership.role!=='supplier'||
+      product.sales_channel!=='source'||product.organization_id!==current.membership.organization_id)return;
+    const savingKey=`${productId}:${field}`;
+    if(productIndicatorsSaving.has(savingKey))return;
+    const indicatorRevision=revision;
+    productIndicatorsSaving.add(savingKey);
+    try {
+      const saved=await saveProductIndicator(productId,field,product[field]!==true);
+      if(revision!==indicatorRevision||!current||!saved)return;
+      const message=document.getElementById('message');
+      if(message)message.textContent=t('productIndicatorSaved');
+    } catch {
+      if(revision===indicatorRevision&&current) {
+        const message=document.getElementById('message');
+        if(message)message.textContent=t('productIndicatorSaveError');
+      }
+    } finally {
+      productIndicatorsSaving.delete(savingKey);
+      if(revision===indicatorRevision&&current)renderCatalog();
+    }
+    return;
+  }
   const formToggle=event.target.closest('[data-product-form-toggle]');
   if(formToggle && !busy){productFormOpen=!productFormOpen;const body=document.getElementById('product-form-body');if(body)body.hidden=!productFormOpen;formToggle.setAttribute('aria-expanded',String(productFormOpen));formToggle.textContent=t(productFormOpen?'closeProductForm':'openProductForm');return;}
   const pager=event.target.closest('[data-product-page]');
@@ -704,6 +795,10 @@ root.addEventListener('click', event => {
   }
 });
 root.addEventListener('input', event => {
+  if (event.target.id === 'organization-name' || event.target.id === 'organization-id') {
+    syncNewOrganizationCountryField();
+    return;
+  }
   if (!hasPurchaseWorkspace()) return;
   if (event.target.id === 'buyer-country-search') {
     const query = event.target.value.trim().toLocaleLowerCase();
@@ -725,6 +820,10 @@ root.addEventListener('input', event => {
 root.addEventListener('submit', event => {
   const form = event.target.closest('[data-company-country]');
   if (form) return saveCompanyCountry(event, form);
+  const minimumsForm = event.target.closest('[data-supplier-order-settings]');
+  if (minimumsForm && !minimumsForm.dataset.organizationId && current?.membership.role === 'supplier') {
+    return saveOwnSupplierOrderSettings(event, minimumsForm);
+  }
 });
 
 function countryLabel(code) {
@@ -733,6 +832,29 @@ function countryLabel(code) {
   const flag = buyerCountryFlag(countryCode);
   const name = new Intl.DisplayNames([language], { type:'region' }).of(countryCode);
   return `${flag} ${name && name !== countryCode ? name : countryCode}`;
+}
+
+function supplierOrderMinimumsMarkup(organizationId) {
+  if (!supplierOrderMinimumsLoaded) {
+    return `<p class="supplier-order-minimums" role="status">${escapeHtml(t('minimumLoading'))}</p>`;
+  }
+  if (supplierOrderMinimumsError) {
+    return `<p class="supplier-order-minimums error" role="alert">${escapeHtml(t('minimumLoadError'))}</p>`;
+  }
+  const settings = supplierOrderMinimums.find(row => row.organization_id === organizationId);
+  const quantity = settings?.minimum_order_quantity_cartons;
+  const pallets = settings?.minimum_order_pallets;
+  const schedule = value => value
+    ? `${formatKuwaitDateTime(value,language)} (${t('kuwaitTime')})`
+    : t('minimumNotConfigured');
+  return `<div class="supplier-order-minimums">
+    <p><strong>${escapeHtml(t('supplierOrderMinimums'))}:</strong>
+      ${escapeHtml(t('minimumOrderQuantity'))}: ${escapeHtml(quantity == null ? t('minimumNotConfigured') : `${quantity} ${t('minimumCartons')}`)} ·
+      ${escapeHtml(t('minimumOrderPallets'))}: ${escapeHtml(pallets == null ? t('minimumNotConfigured') : `${pallets} ${t('minimumPallets')}`)}</p>
+    <p>${escapeHtml(t('preOrderCutoff'))}: ${escapeHtml(schedule(settings?.pre_order_cutoff_at))}</p>
+    <p>${escapeHtml(t('kuwaitArrivalEta'))}: ${escapeHtml(schedule(settings?.kuwait_arrival_eta))}</p>
+    <p>${escapeHtml(t('coldChainFlightReference'))}: ${escapeHtml(settings?.cold_chain_flight_uld_reference || t('minimumNotConfigured'))}</p>
+  </div>`;
 }
 
 function productCard(product, { showAudience = false, showPublish = true } = {}) {
@@ -747,6 +869,7 @@ function productCard(product, { showAudience = false, showPublish = true } = {})
       <h3>${escapeHtml(name)}</h3>
       <span class="product-status">${escapeHtml(t(product.status))}</span>
     </div>
+    ${productIndicatorControls(product)}
     <p class="product-meta">${escapeHtml(product.sku)}${category ? ` · ${escapeHtml(category)}` : ''}</p>
     <p>${escapeHtml(countryLabel(product.origin_country))} · ${escapeHtml(product.packaging)}</p>
     <p>${escapeHtml(String(product.net_weight_kg))} kg / ${escapeHtml(t('carton'))}</p>
@@ -758,8 +881,29 @@ function productCard(product, { showAudience = false, showPublish = true } = {})
     <p>${stock > 0 ? `${escapeHtml(String(product.stock_cartons))} ${escapeHtml(t('carton'))}` : escapeHtml(t('noStock'))}</p>
     ${product.imageUrl ? `<img class="product-image" src="${escapeHtml(product.imageUrl)}" alt="${escapeHtml(name)}" loading="lazy">` : product.photo_status === 'available' ? `<p>${escapeHtml(t('imageUnavailable'))}</p>` : ''}
     ${product.photo_status === 'missing' ? `<p class="missing-photo">${escapeHtml(t('photoMissing'))}</p>` : ''}
+    ${current?.membership.role === 'importer' && product.sales_channel === 'source' ? supplierOrderMinimumsMarkup(product.organization_id) : ''}
     ${showPublish && canPublish(product) ? `<button type="button" data-publish="${escapeHtml(product.id)}">${escapeHtml(t('publishProduct'))}</button><p data-publish-message role="status"></p>` : ''}
   </article>`;
+}
+
+function productIndicatorBadges(product) {
+  const active=productIndicatorOptions.filter(item=>product[item.field]===true);
+  if(!active.length)return '';
+  return `<div class="product-indicator-badges" aria-label="${escapeHtml(t('productIndicators'))}">
+    ${active.map(item=>`<span class="product-indicator-badge" title="${escapeHtml(t(item.label))}" aria-label="${escapeHtml(t(item.label))}">${item.icon}</span>`).join('')}
+  </div>`;
+}
+
+function productIndicatorControls(product) {
+  const membership=current?.membership;
+  if(membership?.role!=='supplier'||product.sales_channel!=='source'||
+    product.organization_id!==membership.organization_id)return productIndicatorBadges(product);
+  return `<div class="product-indicator-controls" aria-label="${escapeHtml(t('productIndicators'))}">
+    ${productIndicatorOptions.map(item=>`<button type="button" class="icon-toggle-btn${product[item.field]?' active':''}${item.variant?' '+item.variant:''}"
+      data-product-indicator="${item.field}" data-product-id="${escapeHtml(product.id)}"
+      aria-label="${escapeHtml(t(item.label))}" aria-pressed="${product[item.field]===true}"
+      title="${escapeHtml(t(item.label))}" ${productIndicatorsSaving.has(`${product.id}:${item.field}`)?'disabled':''}>${item.icon}</button>`).join('')}
+  </div>`;
 }
 
 function buyerOffers() {
@@ -891,7 +1035,9 @@ function buyerOfferRow(product) {
     <div class="buyer-offer-details">
       <div class="buyer-offer-heading"><div><h3>${escapeHtml(name)}</h3><span lang="ar" dir="rtl">${escapeHtml(product.name_ar)}</span></div><b dir="ltr">${escapeHtml(product.sku)}</b></div>
       <p>${escapeHtml(category || '')}</p>
+      ${product.sales_channel==='source'?productIndicatorBadges(product):''}
       <p>${escapeHtml(countryLabel(product.origin_country))} · ${escapeHtml(product.packaging)} · ${escapeHtml(String(product.net_weight_kg))} kg / ${escapeHtml(t('carton'))}</p>
+      ${current.membership.role === 'importer' && product.sales_channel === 'source' ? supplierOrderMinimumsMarkup(product.organization_id) : ''}
       <p class="buyer-stock">${escapeHtml(t('buyerStock'))}: ${stock > 0 ? escapeHtml(String(stock)) : escapeHtml(t('noStock'))} ${stock > 0 ? escapeHtml(t('carton')) : ''}</p>
       <div class="buyer-offer-prices"><strong>${escapeHtml(formatMoney(product.price_per_carton, product.currency))} / ${escapeHtml(t('carton'))}</strong>
         <span>${escapeHtml(formatPricePerKg(product.price_per_carton, product.net_weight_kg, product.currency))}</span>
@@ -1414,6 +1560,100 @@ function buyerWorkspace() {
   </div>`;
 }
 
+function supplierOrderMinimumsForm() {
+  const organizationId = current.membership.organization_id;
+  const settings = supplierOrderMinimums.find(row => row.organization_id === organizationId);
+  const statusText = supplierMinimumsMessage || (supplierOrderMinimumsError
+    ? t('minimumLoadError')
+    : supplierOrderMinimumsLoaded ? '' : t('minimumLoading'));
+  const statusRole = supplierMinimumsMessageError || supplierOrderMinimumsError ? 'alert' : 'status';
+  return `<section class="card supplier-order-minimums-card" aria-labelledby="supplier-order-settings-title">
+    <h2 id="supplier-order-settings-title">${escapeHtml(t('supplierSettingsTitle'))}</h2>
+    <p>${escapeHtml(t('supplierMinimumsHelp'))}</p>
+    <form data-supplier-order-settings>
+      <div class="supplier-schedule-fields">
+        <label for="pre-order-cutoff-at">${escapeHtml(t('preOrderCutoff'))} (${escapeHtml(t('kuwaitTime'))})
+          <input id="pre-order-cutoff-at" name="pre_order_cutoff_at" type="datetime-local" step="60" value="${escapeHtml(toKuwaitDateTimeInput(settings?.pre_order_cutoff_at))}" dir="ltr">
+        </label>
+        <label for="kuwait-arrival-eta">${escapeHtml(t('kuwaitArrivalEta'))} (${escapeHtml(t('kuwaitTime'))})
+          <input id="kuwait-arrival-eta" name="kuwait_arrival_eta" type="datetime-local" step="60" value="${escapeHtml(toKuwaitDateTimeInput(settings?.kuwait_arrival_eta))}" dir="ltr">
+        </label>
+        <label for="cold-chain-flight-reference">${escapeHtml(t('coldChainFlightReference'))}
+          <input id="cold-chain-flight-reference" name="cold_chain_flight_uld_reference" type="text" maxlength="160" value="${escapeHtml(settings?.cold_chain_flight_uld_reference || '')}">
+        </label>
+      </div>
+      <div class="supplier-order-minimums-fields">
+        <label for="minimum-order-quantity">${escapeHtml(t('minimumOrderQuantity'))} (${escapeHtml(t('minimumCartons'))})
+          <input id="minimum-order-quantity" name="minimum_order_quantity_cartons" type="number" min="1" max="2147483647" step="1" value="${escapeHtml(settings?.minimum_order_quantity_cartons ?? '')}" inputmode="numeric">
+        </label>
+        <label for="minimum-order-pallets">${escapeHtml(t('minimumOrderPallets'))}
+          <input id="minimum-order-pallets" name="minimum_order_pallets" type="number" min="1" max="2147483647" step="1" value="${escapeHtml(settings?.minimum_order_pallets ?? '')}" inputmode="numeric">
+        </label>
+      </div>
+      <p data-supplier-order-settings-status role="${statusRole}" aria-live="polite">${escapeHtml(statusText)}</p>
+      <button type="submit"${supplierMinimumsSaving || !supplierOrderMinimumsLoaded || supplierOrderMinimumsError ? ' disabled' : ''}>${escapeHtml(supplierMinimumsSaving ? t('minimumSaving') : t('minimumSave'))}</button>
+    </form>
+  </section>`;
+}
+
+function renderSupplierOrderMinimums() {
+  const host = document.getElementById('supplier-order-minimums-host');
+  if (host && current?.membership.role === 'supplier') host.innerHTML = supplierOrderMinimumsForm();
+}
+
+function readSupplierOrderSettings(form) {
+  return parseSupplierOrderSettings(new FormData(form));
+}
+
+async function persistSupplierOrderSettings(organizationId, values) {
+  const { data, error } = await client.from('fruidges_supplier_order_minimums')
+    .upsert({ organization_id:organizationId, ...values }, { onConflict:'organization_id' })
+    .select('organization_id,minimum_order_quantity_cartons,minimum_order_pallets,pre_order_cutoff_at,kuwait_arrival_eta,cold_chain_flight_uld_reference')
+    .single();
+  if (error || !data) throw error || new Error('supplier_settings_save_failed');
+  supplierOrderMinimums = [
+    ...supplierOrderMinimums.filter(row => row.organization_id !== organizationId),
+    data
+  ];
+  supplierOrderMinimumsLoaded = true;
+  supplierOrderMinimumsError = false;
+  return data;
+}
+
+async function saveOwnSupplierOrderSettings(event, form) {
+  event.preventDefault();
+  if (supplierMinimumsSaving || !current || current.membership.role !== 'supplier') return;
+  const values = readSupplierOrderSettings(form);
+  const status = form.querySelector('[data-supplier-order-settings-status]');
+  if (!values) {
+    supplierMinimumsMessage = t('minimumInvalid');
+    supplierMinimumsMessageError = true;
+    renderSupplierOrderMinimums();
+    return;
+  }
+  const requestRevision = revision;
+  const organizationId = current.membership.organization_id;
+  supplierMinimumsSaving = true;
+  supplierMinimumsMessage = '';
+  supplierMinimumsMessageError = false;
+  if (status) status.textContent = t('minimumSaving');
+  form.querySelector('button[type="submit"]').disabled = true;
+  try {
+    await persistSupplierOrderSettings(organizationId, values);
+    if (revision !== requestRevision || !current) return;
+    supplierMinimumsMessage = t('minimumSaved');
+  } catch {
+    if (revision !== requestRevision || !current) return;
+    supplierMinimumsMessage = t('minimumSaveError');
+    supplierMinimumsMessageError = true;
+  } finally {
+    if (revision === requestRevision && current) {
+      supplierMinimumsSaving = false;
+      renderSupplierOrderMinimums();
+    }
+  }
+}
+
 function supplierWorkspace() {
   return `<section class="card workspace-card">
       <p class="eyebrow">Fruidges</p><h1>${escapeHtml(t(current.membership.role))}</h1>${workspaceIdentityMarkup()}
@@ -1434,6 +1674,7 @@ function supplierWorkspace() {
         <div id="seller-orders">${sellerOrdersMarkup()}</div>
       </section>
       <section id="supplier-catalog-section" class="card catalog-card">
+        <div id="supplier-order-minimums-host"></div>
         <div class="catalog-heading">
           <h2>${escapeHtml(t('catalogTitle'))}</h2>
           <button id="refresh-catalog" class="secondary">${escapeHtml(t('refreshCatalog'))}</button>
@@ -1528,6 +1769,7 @@ function productForm() {
 
 function adminUsersForm() {
   if (current.membership.role !== 'admin') return '';
+  const countryOptions=countryOptionsFor(language);
   return `<section class="card admin-users-card">
     <h2>${escapeHtml(t('manageUsers'))}</h2>
     <form id="create-user" class="admin-users-form">
@@ -1538,6 +1780,12 @@ function adminUsersForm() {
       <input id="organization-name" name="organizationName" maxlength="200">
       <label for="organization-id">${escapeHtml(t('organizationId'))}</label>
       <input id="organization-id" name="organizationId" dir="ltr">
+      <label for="organization-country">${escapeHtml(t('organizationCountry'))}</label>
+      <select id="organization-country" name="countryCode">
+        <option value="">${escapeHtml(t('selectOrganizationCountry'))}</option>
+        ${countryOptions.map(({code,name,flag})=>`<option value="${code}">${flag} ${escapeHtml(name)} (${code})</option>`).join('')}
+      </select>
+      <p id="organization-country-hint" class="form-hint">${escapeHtml(t('newCompanyCountryHint'))}</p>
       <label for="user-role">${escapeHtml(t('userRole'))}</label>
       <select id="user-role" name="role" required>
         <option value="supplier">${escapeHtml(t('supplier'))}</option>
@@ -1557,6 +1805,19 @@ function adminUsersForm() {
       <p id="copy-link-message" role="status" aria-live="polite"></p>
     </div>
   </section>`;
+}
+
+function syncNewOrganizationCountryField() {
+  const name=document.getElementById('organization-name');
+  const id=document.getElementById('organization-id');
+  const country=document.getElementById('organization-country');
+  if (!name || !id || !country) return;
+  const hasExistingOrganization=Boolean(id.value.trim());
+  country.disabled=hasExistingOrganization;
+  country.required=Boolean(name.value.trim())&&!hasExistingOrganization;
+  if (hasExistingOrganization) country.value='';
+  const hint=document.getElementById('organization-country-hint');
+  if (hint) hint.textContent=t(hasExistingOrganization?'existingCompanyCountryHint':'newCompanyCountryHint');
 }
 
 const adminViews = [
@@ -1681,6 +1942,7 @@ function renderAdminControl() {
   if(!host||!host.isConnected||current?.membership.role!=='admin')return;
   mountAdminControl(host,{
     client,language,organizations,products,productsLoaded,productsError,
+    supplierOrderMinimums,supplierOrderMinimumsLoaded,supplierOrderMinimumsError,
     adminViews:adminViews.map(([id,label])=>({id,label:t(label)})),activeAdminView,
     template:true,identity:current.user?.user_metadata?.full_name||current.user?.email||current.email||'',
     setLanguage:next=>{language=next;show();},
@@ -1688,6 +1950,8 @@ function renderAdminControl() {
     openAccounts:()=>{activeAdminView='accounts';show();},
     directoryLoaded,directoryLoading,directoryError,
     isCurrent:()=>current?.membership.role==='admin'&&host.isConnected,
+    saveSupplierOrderSettings:persistSupplierOrderSettings,
+    saveProductIndicator,
     refreshProducts:()=>loadProducts()
   });
 }
@@ -1769,6 +2033,9 @@ function updateAdminStats() {
 
 function adminWorkspace() {
   const view = adminViews.find(([id]) => id === activeAdminView) || adminViews[0];
+  const adminNavigation=`<nav class="admin-nav" aria-label="${escapeHtml(t('adminNavigation'))}">
+    ${adminViews.map(([id,label]) => `<button type="button" data-admin-view="${id}"${id === view[0] ? ' aria-current="page"' : ''}${busy ? ' disabled' : ''}>${escapeHtml(t(label))}</button>`).join('')}
+  </nav>`;
   return `<section class="card workspace-card">
       <p class="eyebrow">Fruidges</p><h1>${escapeHtml(t(current.membership.role))}</h1>${workspaceIdentityMarkup()}
       <p>${escapeHtml(t('ready'))}</p><p id="message" role="status"></p>
@@ -1778,9 +2045,7 @@ function adminWorkspace() {
       </div>
     </section>
     ${workspaceDrawerMarkup(escapeHtml(t('adminNavigation')),
-      `${workspaceSiteNavigationMarkup()}<nav class="admin-nav" aria-label="${escapeHtml(t('adminNavigation'))}">
-        ${adminViews.map(([id, label]) => `<button type="button" data-admin-view="${id}"${id === view[0] ? ' aria-current="page"' : ''}${busy ? ' disabled' : ''}>${escapeHtml(t(label))}</button>`).join('')}
-      </nav>`)}
+      `${adminNavigation}${workspaceSiteNavigationMarkup()}`)}
     <div class="admin-layout">
       <section class="admin-content" aria-live="polite">
         <header class="admin-page-heading">
@@ -1946,11 +2211,27 @@ async function loadProducts() {
       products = hydrated;
       productsLoaded = true;
     }
+    try {
+      const settings = await client.from('fruidges_supplier_order_minimums')
+        .select('organization_id,minimum_order_quantity_cartons,minimum_order_pallets,pre_order_cutoff_at,kuwait_arrival_eta,cold_chain_flight_uld_reference');
+      if (revision !== requestRevision || !current) return;
+      supplierOrderMinimumsLoaded = true;
+      supplierOrderMinimumsError = Boolean(settings.error) || !Array.isArray(settings.data);
+      supplierOrderMinimums = supplierOrderMinimumsError ? [] : settings.data;
+    } catch {
+      if (revision !== requestRevision || !current) return;
+      supplierOrderMinimumsLoaded = true;
+      supplierOrderMinimumsError = true;
+      supplierOrderMinimums = [];
+    }
   } catch {
     if (revision !== requestRevision || !current) return;
     productsError = 'catalogError';
     products = [];
     productsLoaded = true;
+    supplierOrderMinimumsLoaded = true;
+    supplierOrderMinimumsError = true;
+    supplierOrderMinimums = [];
   } finally {
     if (revision === requestRevision && current) {
       productsLoading = false;
@@ -2287,6 +2568,7 @@ async function createUserAccount(event) {
   event.preventDefault();
   if (busy || !current || current.membership.role !== 'admin') return;
   const formElement = event.currentTarget;
+  syncNewOrganizationCountryField();
   const form = new FormData(formElement);
   const email = String(form.get('email') || '');
   const role = String(form.get('role') || '');
@@ -2299,7 +2581,10 @@ async function createUserAccount(event) {
   button.textContent = t('creatingAccount');
   message.textContent = '';
   try {
-    const createdLink = await createUserWithSetupLink(client, email, role, {organizationName: form.get('organizationName'), organizationId: form.get('organizationId')});
+    const createdLink = await createUserWithSetupLink(client, email, role, {
+      organizationName:form.get('organizationName'),organizationId:form.get('organizationId'),
+      countryCode:form.get('countryCode')
+    });
     if (revision !== requestRevision || !current || current.membership.role !== 'admin') return;
     setupLink = createdLink;
     formElement.reset();
@@ -2383,6 +2668,7 @@ async function setPassword(event) {
 }
 
 function renderCatalog() {
+  renderSupplierOrderMinimums();
   const desk = document.getElementById('gulf-live-desk');
   if (desk && current) desk.innerHTML = gulfDeskMarkup();
   const originPills = document.getElementById('gulf-origin-pills');
@@ -2504,6 +2790,27 @@ function canPublish(product) {
     (m.role==='admin' || (m.organization_id===product.organization_id &&
       (sellerRoles.includes(m.role) && product.sales_channel===sellerChannel(m.role)))));
 }
+
+async function saveProductIndicator(productId, field, enabled) {
+  const product=products.find(row=>row.id===productId);
+  const membership=current?.membership;
+  const canManage=membership?.role==='admin' ||
+    (membership?.role==='supplier'&&product?.sales_channel==='source'&&
+      product.organization_id===membership.organization_id);
+  if(!product||!productIndicatorFields.includes(field)||typeof enabled!=='boolean'||!canManage) {
+    throw new Error('product_indicator_forbidden');
+  }
+  const requestRevision=revision;
+  const {data,error}=await client.from('fruidges_products')
+    .update({[field]:enabled}).eq('id',product.id).eq('organization_id',product.organization_id)
+    .select(productFields).single();
+  if(revision!==requestRevision||!current)return null;
+  if(error||!data)throw new Error('product_indicator_update_failed');
+  const updated={...product,...data};
+  products=products.map(row=>row.id===updated.id?updated:row);
+  return updated;
+}
+
 async function publishProduct(event) {
   const button=event.target.closest('[data-publish]');
   if (!button || busy || !current) return;

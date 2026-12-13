@@ -3,9 +3,11 @@ import { escapeHtml, formatMoney, formatPricePerKg } from './catalog-format.js';
 import { uploadImage, validateImage } from './product-images.js';
 import { buyerWhatsAppText, createBuyerOrderPdf } from './buyer-order.js';
 import { adminTemplate, parsePriceCsv } from './admin-template.js';
+import { formatKuwaitDateTime, parseSupplierOrderSettings } from './supplier-order-settings.js';
 
 const roles = ['supplier','importer','distributor','horeca'];
 const channels = {supplier:'source',importer:'resale',distributor:'distribution'};
+const productIndicatorFields = ['is_best_price','is_new_item','is_price_down'];
 const messages = {
   en:{
     title:'ADMIN CONTROL BAR',sub:'Choose an actor and work in their business workspace.',
@@ -60,9 +62,19 @@ const messages = {
     importHelp:'Upload an Excel workbook to add its rows as new draft lots. Existing SKUs are never overwritten.',
     importComplete:'Excel import complete — new drafts: ',importSkipped:' · existing SKUs skipped: ',
     noStock:'Out of stock',countryMissing:'Country not provided',status:'Status',
-    selectRole:'Select a role to continue.',migrationNote:'Admin Control writes require the prepared SQL migration 16 to be applied.',
+    selectRole:'Select a role to continue.',chooseOrganizationCountry:'Choose a country to view its organizations.',migrationNote:'Admin Control writes require the prepared SQL migration 16 to be applied.',
     directoryError:'The actor directory could not be loaded. Confirm the secure admin-organizations service.',
     directoryLoading:'Loading active organizations…',
+    minimumSave:'Save supplier settings',minimumSaving:'Saving…',
+    minimumSaved:'Supplier order settings saved.',minimumSaveError:'Could not save supplier order settings. Check permissions and confirm migration 19.',
+    minimumInvalid:'Enter positive whole numbers, valid dates and times, and a reference of at most 160 characters.',
+    minimumLoadError:'Supplier order settings are unavailable. Confirm migration 19 is applied.',
+    minimumLoading:'Loading supplier order settings…',minimumQuantity:'Minimum order quantity (cartons)',
+    minimumPallets:'Minimum order pallets',minimumHelp:'Optional supplier-wide order and shipment settings.',
+    cutoff:'Pre-order cut-off',arrival:'Kuwait arrival ETA',flightReference:'Flight / ULD reference',kuwaitTime:'Kuwait time',
+    minimums:'Supplier order minimums',minimumNotConfigured:'Not configured',
+    bestPrice:'Best price',newItem:'New item',priceDown:'Price reduced',
+    indicatorSaved:'Product highlight updated.',indicatorSaveError:'Could not update the product highlight.',
     tabSupplier:'Supplier',tabImporter:'Importer',tabDistributor:'Distributor',tabHoreca:'HORECA'
   },
   ar:{
@@ -118,16 +130,27 @@ const messages = {
     importHelp:'ارفع ملف Excel لإضافة صفوفه كدفعات جديدة بحالة مسودة. لن يتم استبدال رموز المنتجات الموجودة.',
     importComplete:'اكتمل استيراد Excel — المسودات الجديدة: ',importSkipped:' · تم تخطي الرموز الموجودة: ',
     noStock:'نفد المخزون',countryMissing:'بلد المنشأ غير محدد',status:'الحالة',
-    selectRole:'اختر دوراً للمتابعة.',migrationNote:'تتطلب الكتابة من لوحة المدير تطبيق ترحيل SQL رقم 16.',
+    selectRole:'اختر دوراً للمتابعة.',chooseOrganizationCountry:'اختر بلداً لعرض مؤسساته.',migrationNote:'تتطلب الكتابة من لوحة المدير تطبيق ترحيل SQL رقم 16.',
     directoryError:'تعذر تحميل دليل الجهات. تحقق من خدمة admin-organizations الآمنة.',
     directoryLoading:'جارٍ تحميل المؤسسات النشطة…',
+    minimumSave:'حفظ إعدادات المورد',minimumSaving:'جارٍ الحفظ…',
+    minimumSaved:'تم حفظ إعدادات طلب المورد.',minimumSaveError:'تعذر حفظ إعدادات المورد. تحقق من الصلاحيات وتطبيق الترحيل 19.',
+    minimumInvalid:'أدخل أعداداً صحيحة موجبة وتواريخ وأوقات صالحة ومرجعاً لا يتجاوز 160 حرفاً.',
+    minimumLoadError:'إعدادات طلب المورد غير متاحة. تحقق من تطبيق الترحيل 19.',
+    minimumLoading:'جارٍ تحميل إعدادات طلب المورد…',minimumQuantity:'الحد الأدنى لكمية الطلب (كراتين)',
+    minimumPallets:'الحد الأدنى لعدد الطبالي',minimumHelp:'إعدادات اختيارية للطلبات والشحن على مستوى المورد.',
+    cutoff:'إغلاق الطلب المسبق',arrival:'موعد الوصول إلى الكويت',flightReference:'مرجع الرحلة / وحدة التحميل',kuwaitTime:'بتوقيت الكويت',
+    minimums:'الحدود الدنيا لطلبات المورد',minimumNotConfigured:'غير محدد',
+    bestPrice:'أفضل سعر',newItem:'منتج جديد',priceDown:'انخفاض السعر',
+    indicatorSaved:'تم تحديث ميزة المنتج.',indicatorSaveError:'تعذر تحديث ميزة المنتج.',
     tabSupplier:'المورد',tabImporter:'المستورد',tabDistributor:'الموزع',tabHoreca:'هوريكا'
   }
 };
 
-let selectedRole = 'supplier';
-let templateUi = {origin:'',category:'',search:'',mode:'compact',distributor:'pricing'};
+let selectedRole = '';
+let templateUi = {origin:'',category:'',search:'',supplierSearch:'',supplierIndicator:'',supplierStock:'',mode:'compact',distributor:'pricing'};
 let selectedOrganizationId = '';
+let selectedOrganizationCountry = '';
 let activeTab = 'offers';
 let originFilters = {};
 let cart = {};
@@ -147,9 +170,10 @@ let cartPdfState = null;
 let cartPdfRequest = 0;
 
 export function resetAdminControl() {
-  templateUi = {origin:'',category:'',search:'',mode:'compact',distributor:'pricing'};
-  selectedRole = 'supplier';
+  templateUi = {origin:'',category:'',search:'',supplierSearch:'',supplierIndicator:'',supplierStock:'',mode:'compact',distributor:'pricing'};
+  selectedRole = '';
   selectedOrganizationId = '';
+  selectedOrganizationCountry = '';
   activeTab = 'offers';
   originFilters = {};
   cart = {};
@@ -231,6 +255,26 @@ function originFilterMarkup(products, language, t, countSuppliers = false) {
     </button>`;
   }).join('');
   return `<section class="admin-control-origin-picker"><h3>${escapeHtml(t('chooseOrigin'))}</h3><div class="admin-control-origin-grid">${allOrigins}${cards}</div></section>`;
+}
+
+function supplierMinimumsMarkup(organizationId, state, language, t) {
+  if (state.error) return `<p class="supplier-order-minimums error" role="alert">${escapeHtml(t('minimumLoadError'))}</p>`;
+  if (!state.loaded) return `<p class="supplier-order-minimums" role="status">${escapeHtml(t('minimumLoading'))}</p>`;
+  const row=(Array.isArray(state.rows)?state.rows:[]).find(item=>item.organization_id===organizationId);
+  const quantity=row?.minimum_order_quantity_cartons;
+  const pallets=row?.minimum_order_pallets;
+  const missing=escapeHtml(t('minimumNotConfigured'));
+  const date=value=>value
+    ?`${escapeHtml(formatKuwaitDateTime(value,language))} (${escapeHtml(t('kuwaitTime'))})`
+    :missing;
+  return `<div class="supplier-order-minimums">
+    <p><strong>${escapeHtml(t('minimums'))}:</strong>
+      ${escapeHtml(t('minimumQuantity'))}: ${escapeHtml(quantity==null?missing:`${quantity} ${language==='ar'?'كراتين':'cartons'}`)} ·
+      ${escapeHtml(t('minimumPallets'))}: ${escapeHtml(pallets==null?missing:`${pallets} ${language==='ar'?'طبالي':'pallets'}`)}</p>
+    <p>${escapeHtml(t('cutoff'))}: ${date(row?.pre_order_cutoff_at)}</p>
+    <p>${escapeHtml(t('arrival'))}: ${date(row?.kuwait_arrival_eta)}</p>
+    <p>${escapeHtml(t('flightReference'))}: ${escapeHtml(row?.cold_chain_flight_uld_reference||missing)}</p>
+  </div>`;
 }
 
 function renderProduct(product, language, t) {
@@ -390,7 +434,7 @@ function horecaMarketSheet(available, selected, organization, language, t) {
   }).join(''):`<tr><td colspan="5">${escapeHtml(t('noMarketOffers'))}</td></tr>`}</tbody></table></div></section>${marketOrderSummary(available,selected,language,t,organization)}</div>`;
 }
 
-function marketPanel(products, organization, language, t) {
+function marketPanel(products, organization, language, t, minimums = {rows:[]}) {
   if (!organization) return `<p class="notice">${escapeHtml(t('noOrganization'))}</p>`;
   const allAvailable=products.filter(product=>product.status==='published'&&product.organization_id!==organization.id&&
     Array.isArray(product.audience_roles)&&product.audience_roles.includes(selectedRole));
@@ -412,7 +456,8 @@ function marketPanel(products, organization, language, t) {
           ${product.imageUrl?`<img src="${escapeHtml(product.imageUrl)}" alt="${escapeHtml(language==='ar'?product.name_ar:product.name_en)}" loading="lazy">`:`<div class="admin-control-photo-missing">${escapeHtml(t(product.photo_path?'photoUnavailable':'photoMissing'))}</div>`}
           <div class="admin-control-product__name"><h3>${escapeHtml(language==='ar'?product.name_ar:product.name_en)}</h3>
             <p dir="ltr">${escapeHtml(product.sku)}</p><p>${escapeHtml(displayCountry(product.origin_country,language)||t('countryMissing'))} · ${escapeHtml(product.packaging)}</p>
-            <p>${escapeHtml(String(product.net_weight_kg))} kg / ${escapeHtml(t('carton'))} · ${escapeHtml(String(product.stock_cartons))} ${escapeHtml(t('carton'))}</p></div>
+            <p>${escapeHtml(String(product.net_weight_kg))} kg / ${escapeHtml(t('carton'))} · ${escapeHtml(String(product.stock_cartons))} ${escapeHtml(t('carton'))}</p>
+            ${selectedRole==='importer'&&product.sales_channel==='source'?supplierMinimumsMarkup(product.organization_id,minimums,language,t):''}</div>
           <div class="admin-control-product__price"><strong dir="ltr">${escapeHtml(formatMoney(product.price_per_carton,product.currency))}</strong>
             <span>${escapeHtml(formatPricePerKg(product.price_per_carton,product.net_weight_kg,product.currency))}</span>
             <span>${escapeHtml(product.price_term)}${product.price_term==='CIF'?` · ${escapeHtml(product.price_destination||t('noDestination'))}`:''}</span></div>
@@ -538,8 +583,15 @@ function renderMarkup(host, options, organizations, pdfState) {
   const dataStatus=options.directoryLoading||!options.directoryLoaded||!options.productsLoaded
     ? 'loading'
     : options.directoryError||options.productsError?'error':'ready';
-  const roleOrgs=activeOrganizations(organizations,selectedRole);
-  if (!roleOrgs.some(org=>org.id===selectedOrganizationId)) selectedOrganizationId=roleOrgs[0]?.id||'';
+  const roleOrgs=selectedRole?activeOrganizations(organizations,selectedRole):[];
+  const countryScopedRoles=['supplier','importer','distributor'];
+  const countryScoped=countryScopedRoles.includes(selectedRole);
+  const organizationCountries=[...new Set(roleOrgs.map(org=>org.country_code||'__missing__'))];
+  const visibleRoleOrgs=countryScoped
+    ? roleOrgs.filter(org=>selectedOrganizationCountry&&
+      (org.country_code||'__missing__')===selectedOrganizationCountry)
+    : roleOrgs;
+  if (!visibleRoleOrgs.some(org=>org.id===selectedOrganizationId)) selectedOrganizationId='';
   const organization=selectedOrganization(organizations);
   const roleLabel=messages[language][selectedRole]||t('selectRole');
   const roleTabs=roles.map((role,index)=>{
@@ -551,11 +603,54 @@ function renderMarkup(host, options, organizations, pdfState) {
       <span class="admin-control-role__subtitle">${escapeHtml(t(role))}</span>
     </button>`;
   }).join('');
-  const organizationsMarkup=roleOrgs.length?roleOrgs.map(org=>{
+  const countryMarkup=countryScoped?`<section class="admin-control-origin-picker">
+    <h3>${escapeHtml(t('chooseOrganizationCountry'))}</h3>
+    <div class="admin-control-origin-grid">${organizationCountries.map(code=>{
+      const count=roleOrgs.filter(org=>(org.country_code||'__missing__')===code).length;
+      const flag=code==='__missing__'?'🌐':countryFlag(code);
+      const name=code==='__missing__'?t('countryMissing'):displayCountry(code,language).slice(flag.length).trim();
+      return `<button type="button" class="admin-control-origin-card${selectedOrganizationCountry===code?' is-active':''}" data-organization-country="${escapeHtml(code)}" aria-pressed="${selectedOrganizationCountry===code}" ${operationBusy?'disabled':''}>
+        <span class="admin-control-origin-flag" aria-hidden="true">${escapeHtml(flag)}</span><span><strong>${escapeHtml(name)}</strong><small>${count} ${escapeHtml(t(count===1?'activeOrganization':'activeOrganizations'))}</small></span><b>${count}</b>
+      </button>`;
+    }).join('')}</div>
+  </section>`:'';
+  const organizationsMarkup=!roleOrgs.length
+    ?`<p class="notice">${escapeHtml(t('noOrganization'))}</p>`
+    :countryScoped&&!selectedOrganizationCountry?''
+    :visibleRoleOrgs.length?visibleRoleOrgs.map(org=>{
     const flag=countryFlag(org.country_code);
     return `<button type="button" class="admin-control-organization${org.id===selectedOrganizationId?' is-active':''}" data-organization="${escapeHtml(org.id)}" aria-pressed="${org.id===selectedOrganizationId}" ${operationBusy?'disabled':''}>
       ${flag?`<span aria-hidden="true">${flag}</span>`:''}<span>${escapeHtml(org.name)}</span></button>`;
   }).join(''):`<p class="notice">${escapeHtml(t('noOrganization'))}</p>`;
+  const organizationSelection=`<section class="admin-control-account">
+    <div class="admin-control-account__identity">
+      <span class="admin-control-eyebrow">${escapeHtml(t('acting'))} · ${escapeHtml(roleLabel)}</span>
+      <h2>${escapeHtml(t('selectOrganization'))}</h2><p>${escapeHtml(t('identity'))}</p>
+    </div>
+    <div class="admin-control-organizations" aria-label="${escapeHtml(t('selectOrganization'))}">
+      ${countryMarkup}${countryScoped&&!selectedOrganizationCountry?`<p class="notice">${escapeHtml(t('chooseOrganizationCountry'))}</p>`:''}${organizationsMarkup}
+    </div>
+  </section>`;
+  const notice=statusMessage?`<p role="${statusError?'alert':'status'}" class="${statusError?'error':'notice'}">${escapeHtml(statusMessage)}</p>`:'';
+  if(!selectedRole){
+    if(options.template)return adminTemplate({
+      actorSelection:true,role:'',organization:null,organizations,products:[],available:[],selected:{},
+      language,ui:templateUi,identity:options.identity,adminViews:options.adminViews,
+      activeAdminView:options.activeAdminView,notice
+    });
+    return `<section class="admin-control-shell" lang="${language}" dir="${language==='ar'?'rtl':'ltr'}"><nav class="admin-control-roles" aria-label="${escapeHtml(t('actorWorkspaces'))}">${roleTabs}</nav></section>`;
+  }
+  if(!organization){
+    if(options.template)return adminTemplate({
+      role:selectedRole,organization:null,organizations,products:[],available:[],selected:{},
+      language,ui:templateUi,busy:operationBusy,status:dataStatus,statusLabel:t(dataStatus==='ready'?'databaseReady':dataStatus==='error'?'databaseUnavailable':'databaseLoading'),
+      identity:options.identity,adminViews:options.adminViews,activeAdminView:options.activeAdminView,organizationSelection,notice
+    });
+    return `<section class="admin-control-shell" lang="${language}" dir="${language==='ar'?'rtl':'ltr'}">
+      <nav class="admin-control-roles" aria-label="${escapeHtml(t('actorWorkspaces'))}">${roleTabs}</nav>
+      ${organizationSelection}${notice}
+    </section>`;
+  }
   const tabs=selectedRole==='supplier'?['offers','orders']
     :selectedRole==='importer'?['offers','market','cart','orders']
     :selectedRole==='distributor'?['offers','market','orders']:['market','orders'];
@@ -565,17 +660,23 @@ function renderMarkup(host, options, organizations, pdfState) {
   const dataStatusLabel=t(dataStatus==='ready'?'databaseReady':dataStatus==='error'?'databaseUnavailable':'databaseLoading');
   let content='';
   if (activeTab==='offers') content=offersPanel(options.products,organization,language,t);
-  else if (activeTab==='market') content=marketPanel(options.products,organization,language,t);
+  else if (activeTab==='market') content=marketPanel(options.products,organization,language,t,{
+    rows:options.supplierOrderMinimums,
+    loaded:options.supplierOrderMinimumsLoaded,
+    error:options.supplierOrderMinimumsError
+  });
   else if (activeTab==='cart'&&selectedRole==='importer') content=importerCartPanel(options.products,organization,language,t,pdfState);
   else content=ordersPanel(organization,language,t);
   if(options.template) {
-    const adminNavigation=Array.isArray(options.adminViews)?`<nav class="admin-nav ac-admin-navigation" aria-label="${language==='ar'?'قائمة تنقل المدير':'Administrator navigation'}">${options.adminViews.map(item=>`<button type="button" data-admin-view="${escapeHtml(item.id)}"${item.id===options.activeAdminView?' aria-current="page"':''} ${operationBusy?'disabled':''}>${escapeHtml(item.label)}</button>`).join('')}</nav>`:'';
     return adminTemplate({
     role:selectedRole,organization,organizations,products:channelProducts(options.products,organization),
     available:organization?options.products.filter(p=>p.status==='published'&&p.organization_id!==organization.id&&Array.isArray(p.audience_roles)&&p.audience_roles.includes(selectedRole)):[],
+    supplierOrderMinimums:options.supplierOrderMinimums,
+    supplierOrderMinimumsLoaded:options.supplierOrderMinimumsLoaded,
+    supplierOrderMinimumsError:options.supplierOrderMinimumsError,
     selected:selectedCart,language,ui:templateUi,busy:operationBusy,status:dataStatus,statusLabel:dataStatusLabel,
-    legacy:content,tab:activeTab,identity:options.identity,
-    notice:adminNavigation+(statusMessage?`<p role="${statusError?'alert':'status'}" class="${statusError?'error':'notice'}">${escapeHtml(statusMessage)}</p>`:'')
+    legacy:content,tab:activeTab,identity:options.identity,adminViews:options.adminViews,activeAdminView:options.activeAdminView,
+    notice
     });
   }
   return `<section class="admin-control-shell" lang="${language}" dir="${language==='ar'?'rtl':'ltr'}">
@@ -705,9 +806,9 @@ export function mountAdminControl(host, options) {
   const t=key=>messages[language][key]||key;
   const organizations=options.organizations||[];
   const rolesWithAccounts=roles.filter(role=>activeOrganizations(organizations,role).length);
-  if(!rolesWithAccounts.includes(selectedRole))selectedRole=rolesWithAccounts[0]||'supplier';
+  if(selectedRole&&!rolesWithAccounts.includes(selectedRole))selectedRole='';
   const orgs=activeOrganizations(organizations,selectedRole);
-  if(!orgs.some(org=>org.id===selectedOrganizationId))selectedOrganizationId=orgs[0]?.id||'';
+  if(!orgs.some(org=>org.id===selectedOrganizationId))selectedOrganizationId='';
   const q=selector=>host.querySelector(selector);
   const openTemplateModal=html=>{
     const modal=q('[data-template-modal]');
@@ -861,6 +962,31 @@ export function mountAdminControl(host, options) {
       if(target.closest('[data-template-menu]')){q('[data-template-drawer]')?.showModal();return;}
       if(target.closest('[data-template-drawer-close]')){q('[data-template-drawer]')?.close();return;}
       if(target.closest('[data-template-admin-menu]')){options.openMenu?.();return;}
+      const indicator=target.closest('[data-template-indicator]');
+      if(indicator){
+        const productId=indicator.dataset.templateProduct;
+        const field=indicator.dataset.templateIndicator;
+        const product=options.products.find(row=>row.id===productId&&row.organization_id===selectedOrganizationId);
+        if(operationBusy||selectedRole!=='supplier'||!product||product.sales_channel!=='source'||
+          !productIndicatorFields.includes(field))return;
+        if(typeof options.saveProductIndicator!=='function'){
+          setNotice(t('indicatorSaveError'),true);render();return;
+        }
+        operationBusy=true;render();
+        try{
+          const saved=await options.saveProductIndicator(product.id,field,product[field]!==true);
+          if(!isAlive())return;
+          if(!saved)throw new Error('product_indicator_update_failed');
+          options.products=options.products.map(row=>row.id===saved.id?{...row,...saved}:row);
+          setNotice(t('indicatorSaved'));
+        }catch{
+          if(isAlive())setNotice(t('indicatorSaveError'),true);
+        }finally{
+          operationBusy=false;
+          if(host.isConnected&&options.isCurrent())mountAdminControl(host,options);
+        }
+        return;
+      }
       const dialog=target.closest('[data-template-dialog]');
       if(dialog){
         if(dialog.dataset.templateDialog==='access'){
@@ -911,10 +1037,18 @@ export function mountAdminControl(host, options) {
     if(roleButton){
       selectedRole=roleButton.dataset.role;
       selectedOrganizationId='';
+      selectedOrganizationCountry='';
       activeTab='offers';
-      templateUi={origin:'',category:'',search:'',mode:'compact',distributor:'pricing'};
+      templateUi={origin:'',category:'',search:'',supplierSearch:'',supplierIndicator:'',supplierStock:'',mode:'compact',distributor:'pricing'};
       statusMessage='';
       mountAdminControl(host,options);
+      return;
+    }
+    const organizationCountryButton=event.target.closest('[data-organization-country]');
+    if(organizationCountryButton){
+      selectedOrganizationCountry=organizationCountryButton.dataset.organizationCountry;
+      selectedOrganizationId='';
+      render();
       return;
     }
     const organizationButton=event.target.closest('[data-organization]');
@@ -1047,6 +1181,15 @@ export function mountAdminControl(host, options) {
       if(csvFile){const file=csvFile.files?.[0];if(file&&file.size<=1000000){const text=await file.text();if(isAlive()&&q('[name="csv"]'))q('[name="csv"]').value=text;}return;}
       const org=event.target.closest('[data-template-organization]');
       if(org&&!operationBusy){selectedOrganizationId=org.value;ordersKey='';ordersLoaded=false;mountAdminControl(host,options);return;}
+      const supplierSearch=event.target.closest('[data-template-supplier-search]');
+      const supplierIndicator=event.target.closest('[data-template-supplier-indicator]');
+      const supplierStock=event.target.closest('[data-template-supplier-stock]');
+      if(supplierSearch||supplierIndicator||supplierStock){
+        if(supplierSearch)templateUi.supplierSearch=supplierSearch.value;
+        if(supplierIndicator)templateUi.supplierIndicator=supplierIndicator.value;
+        if(supplierStock)templateUi.supplierStock=supplierStock.value;
+        render();return;
+      }
       const search=event.target.closest('[data-template-search]');
       if(search){templateUi.search=search.value;render();return;}
     }
@@ -1070,6 +1213,40 @@ export function mountAdminControl(host, options) {
   });
   host.addEventListener('submit',async event=>{
     if(!isAlive())return;
+    const settingsForm=event.target.closest('[data-supplier-order-settings]');
+    if(settingsForm){
+      event.preventDefault();
+      event.stopPropagation();
+      if(operationBusy)return;
+      const organizationId=settingsForm.dataset.organizationId;
+      const status=settingsForm.querySelector('[data-supplier-order-settings-status]');
+      const submit=settingsForm.querySelector('button[type="submit"]');
+      const values=parseSupplierOrderSettings(new FormData(settingsForm));
+      if(selectedRole!=='supplier'||organizationId!==selectedOrganizationId||!values){
+        setNotice(selectedRole!=='supplier'||organizationId!==selectedOrganizationId
+          ?t('minimumSaveError'):t('minimumInvalid'),true);
+        return;
+      }
+      operationBusy=true;
+      if(submit){submit.disabled=true;submit.textContent=t('minimumSaving');}
+      if(status)status.textContent=t('minimumSaving');
+      try{
+        if(typeof options.saveSupplierOrderSettings!=='function')throw new Error('supplier_settings_save_unavailable');
+        const saved=await options.saveSupplierOrderSettings(organizationId,values);
+        if(!isAlive())return;
+        options.supplierOrderMinimums=[
+          ...(Array.isArray(options.supplierOrderMinimums)?options.supplierOrderMinimums:[]).filter(row=>row.organization_id!==organizationId),
+          saved
+        ];
+        setNotice(t('minimumSaved'));
+      }catch{
+        if(isAlive())setNotice(t('minimumSaveError'),true);
+      }finally{
+        operationBusy=false;
+        if(host.isConnected&&options.isCurrent())mountAdminControl(host,options);
+      }
+      return;
+    }
     if(options.template&&event.target.closest('[data-template-csv]')){
       event.preventDefault();if(operationBusy)return;
       const form=event.target,notice=form.querySelector('[data-template-csv-status]'),submit=form.querySelector('[type="submit"]');
@@ -1136,8 +1313,9 @@ export function mountAdminControl(host, options) {
       }
     }catch(error){
       if(isAlive()){
-        if(status)status.textContent=error.message==='image'?t('imageError'):create?t('createError'):t('updateError');
-        else setNotice(create?t('createError'):t('updateError'),true);
+        const message=error.message==='image'?t('imageError'):create?t('createError'):t('updateError');
+        if(status)status.textContent=message;
+        setNotice(message,true);
       }
     }finally{
       operationBusy=false;

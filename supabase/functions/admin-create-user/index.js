@@ -56,8 +56,9 @@ Deno.serve(async request => {
   } catch (error) {
     const code = error.message === 'invalid_email' ? 'invalid_email'
       : error.message === 'invalid_role' ? 'invalid_role'
+      : error.message === 'invalid_country' ? 'invalid_country'
       : 'invalid_request';
-    return respond(origin, 400, { code });
+    return respond(origin, code === 'invalid_country' ? 422 : 400, { code });
   }
 
   const supabase = createClient(supabaseUrl, serviceRoleKey, {
@@ -93,13 +94,43 @@ Deno.serve(async request => {
     return respond(origin, 500, { code: 'account_create_failed' });
   }
 
-  const { error: insertError } = await supabase.rpc('fruidges_provision_membership', {
+  let { error: insertError } = await supabase.rpc('fruidges_provision_membership_with_country', {
     p_actor: actor.id,
     p_user: newUserId,
     p_role: input.role,
     p_organization_name: input.organizationName,
-    p_organization_id: input.organizationId
+    p_organization_id: input.organizationId,
+    p_country_code: input.countryCode
   });
+  if (insertError && (
+    insertError.code === 'PGRST202' ||
+    /fruidges_provision_membership_with_country/i.test(String(insertError.message || ''))
+  )) {
+    const { data: organizationId, error: legacyInsertError } = await supabase.rpc(
+      'fruidges_provision_membership',
+      {
+        p_actor: actor.id,
+        p_user: newUserId,
+        p_role: input.role,
+        p_organization_name: input.organizationName,
+        p_organization_id: input.organizationId
+      }
+    );
+    if (!legacyInsertError && input.organizationName && input.countryCode) {
+      const { error: countryError } = await supabase.rpc(
+        'fruidges_set_organization_country',
+        {
+          p_actor: actor.id,
+          p_organization_id: organizationId,
+          p_country_code: input.countryCode
+        }
+      );
+      if (countryError) insertError = countryError;
+      else insertError = null;
+    } else {
+      insertError = legacyInsertError;
+    }
+  }
   if (insertError) {
     // Auth and Postgres are separate transactions. Never delete a possibly existing
     // Auth identity or overwrite an existing membership when provisioning fails.

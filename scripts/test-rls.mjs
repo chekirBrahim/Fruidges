@@ -177,6 +177,67 @@ await db.exec('reset role');
 await db.exec(await readFile(new URL('../supabase/14-order-workflow.sql',import.meta.url),'utf8'));
 await db.exec(await readFile(new URL('../supabase/15-order-reservation-overlap-fix.sql',import.meta.url),'utf8'));
 await db.exec(await readFile(new URL('../supabase/16-admin-control.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../supabase/17-admin-created-organization-country.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../supabase/18-supplier-order-minimums.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../supabase/19-supplier-order-schedule.sql',import.meta.url),'utf8'));
+await db.exec(await readFile(new URL('../supabase/20-product-indicators.sql',import.meta.url),'utf8'));
+await db.exec('reset role');
+await db.query("update public.fruidges_memberships set status='active' where user_id=$1",[id(2)]);
+await as(2);
+const savedIndicators=await db.query(
+  `update public.fruidges_products
+   set is_best_price=true,is_new_item=true
+   where sku='source'
+   returning is_best_price,is_new_item,is_price_down`
+);
+assert.deepEqual(savedIndicators.rows,[{is_best_price:true,is_new_item:true,is_price_down:false}],
+  'the supplier can persist its own product indicators');
+await as(4);
+assert.deepEqual((await db.query(
+  `select is_best_price,is_new_item,is_price_down
+   from public.fruidges_products where sku='source'`
+)).rows,[{is_best_price:true,is_new_item:true,is_price_down:false}],
+'an importer can read persisted supplier indicators on a visible offer');
+await assert.rejects(()=>db.query(
+  `update public.fruidges_products set is_price_down=true where sku='buyer-resale'`
+),/product_indicator_forbidden/,'an importer cannot change indicators even on its own products');
+await db.exec('reset role');
+await db.query("update public.fruidges_memberships set status='suspended' where user_id=$1",[id(2)]);
+await as(1);
+await db.query(
+  `update public.fruidges_products set is_price_down=true where sku='source'`
+);
+assert.equal((await db.query(
+  'select is_price_down from public.fruidges_products where sku=$1',['source']
+)).rows[0].is_price_down,true,'an active administrator can update supplier indicators');
+await db.exec('reset role');
+await db.query('insert into auth.users values ($1),($2)',[id(30),id(31)]);
+await db.exec('set role service_role');
+const newActorOrganization=(await db.query(
+  'select public.fruidges_provision_membership_with_country($1,$2,$3,$4,null,$5) as organization',
+  [id(1),id(30),'supplier','New actor company','TN']
+)).rows[0].organization;
+assert.equal((await db.query('select country_code from public.fruidges_organizations where id=$1',[newActorOrganization])).rows[0].country_code,'TN',
+  'the admin provisioning transaction saves the selected company country');
+await assert.rejects(()=>db.query(
+  'select public.fruidges_provision_membership_with_country($1,$2,$3,$4,null,$5)',
+  [id(2),id(31),'supplier','Unauthorized company','KW']
+),/admin_required/);
+await assert.rejects(()=>db.query(
+  'select public.fruidges_provision_membership_with_country($1,$2,$3,$4,null,$5)',
+  [id(1),id(31),'supplier','Invalid country company','TUN']
+),/invalid_country/);
+await db.query(
+  'select public.fruidges_provision_membership_with_country($1,$2,$3,null,$4,null)',
+  [id(1),id(31),'importer',newActorOrganization]
+);
+assert.equal((await db.query('select country_code from public.fruidges_organizations where id=$1',[newActorOrganization])).rows[0].country_code,'TN',
+  'assigning an actor to an existing organization preserves its country');
+await assert.rejects(()=>db.query(
+  'select public.fruidges_provision_membership_with_country($1,$2,$3,null,$4,$5)',
+  [id(1),id(7),'importer',newActorOrganization,'KW']
+),/invalid_country/);
+await db.exec('reset role');
 await db.query('insert into auth.users values ($1)',[id(20)]);
 await db.query('insert into public.fruidges_organizations(id,name) values ($1,$2)',[id(20),'Admin Control supplier']);
 await db.query("insert into public.fruidges_memberships(user_id,organization_id,role,status) values ($1,$1,'supplier','active')",[id(20)]);
@@ -224,6 +285,59 @@ await db.query('select public.fruidges_admin_control_product_action($1,$2,$3,$4,
   ['update','supplier',id(20),controlProduct.id,JSON.stringify({price_per_carton:13,stock_cartons:4})]);
 await db.query('select public.fruidges_admin_control_product_action($1,$2,$3,$4,$5::jsonb)',
   ['publish','supplier',id(20),controlProduct.id,'{}']);
+await db.query(
+  'insert into public.fruidges_supplier_order_minimums(organization_id,minimum_order_quantity_cartons,minimum_order_pallets) values($1,$2,$3)',
+  [id(20),24,2]
+);
+await db.query(
+  'insert into public.fruidges_supplier_order_minimums(organization_id,minimum_order_quantity_cartons,minimum_order_pallets) values($1,$2,$3)',
+  [id(3),null,4]
+);
+await as(20);
+await db.query(
+  `update public.fruidges_supplier_order_minimums
+   set minimum_order_quantity_cartons=$1,pre_order_cutoff_at=$2,kuwait_arrival_eta=$3,
+       cold_chain_flight_uld_reference=$4 where organization_id=$5`,
+  [36,'2026-12-10 07:30:00+00','2026-12-11 09:00:00+00','QR-ULD-42',id(20)]
+);
+assert.equal((await db.query(
+  'select minimum_order_quantity_cartons from public.fruidges_supplier_order_minimums where organization_id=$1',
+  [id(20)]
+)).rows[0].minimum_order_quantity_cartons,36,'a supplier can edit its own organization minimums');
+assert.equal((await db.query(
+  'update public.fruidges_supplier_order_minimums set minimum_order_pallets=9 where organization_id=$1 returning organization_id',
+  [id(3)]
+)).rows.length,0,'a supplier cannot edit another supplier organization');
+await as(21);
+assert.deepEqual((await db.query(
+  `select organization_id,minimum_order_quantity_cartons,minimum_order_pallets,
+          to_char(pre_order_cutoff_at at time zone 'UTC','YYYY-MM-DD HH24:MI') as cutoff_utc,
+          to_char(kuwait_arrival_eta at time zone 'UTC','YYYY-MM-DD HH24:MI') as arrival_utc,
+          cold_chain_flight_uld_reference
+   from public.fruidges_supplier_order_minimums order by organization_id`
+)).rows,[{
+  organization_id:id(20),minimum_order_quantity_cartons:36,minimum_order_pallets:2,
+  cutoff_utc:'2026-12-10 07:30',arrival_utc:'2026-12-11 09:00',
+  cold_chain_flight_uld_reference:'QR-ULD-42'
+}],'an importer sees supplier settings only for published offers visible to its role');
+await assert.rejects(()=>db.query(
+  'insert into public.fruidges_supplier_order_minimums(organization_id,minimum_order_quantity_cartons) values($1,$2)',
+  [id(20),1]
+),'an importer cannot create or change supplier minimums');
+await as(6);
+assert.equal((await db.query('select organization_id from public.fruidges_supplier_order_minimums')).rows.length,0,
+  'HORECA cannot read minimums when the supplier offer excludes its role');
+await as(1);
+assert.equal((await db.query('select organization_id from public.fruidges_supplier_order_minimums')).rows.length,2,
+  'an active administrator can read supplier settings');
+await assert.rejects(()=>db.query(
+  'update public.fruidges_supplier_order_minimums set minimum_order_pallets=0 where organization_id=$1',
+  [id(20)]
+),'minimum values must be positive whole numbers');
+await assert.rejects(()=>db.query(
+  "update public.fruidges_supplier_order_minimums set cold_chain_flight_uld_reference=repeat('x',161) where organization_id=$1",
+  [id(20)]
+),'flight and ULD references are limited to 160 characters');
 await assert.rejects(()=>db.query(
   'select public.fruidges_admin_control_product_action($1,$2,$3,$4,$5::jsonb)',
   ['create','supplier',id(4),null,JSON.stringify(controlProductValues)]

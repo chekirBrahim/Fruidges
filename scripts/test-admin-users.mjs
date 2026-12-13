@@ -9,14 +9,14 @@ const client = {
     async invoke(name, options) {
       calls++;
       assert.equal(name, 'admin-create-user');
-      assert.deepEqual(options.body, { email: 'person@example.com', role: 'supplier', organizationName: 'Company', organizationId: null });
+      assert.deepEqual(options.body, { email: 'person@example.com', role: 'supplier', organizationName: 'Company', organizationId: null, countryCode:'TN' });
       return { data: { ok: true, actionLink: setupLink }, error: null };
     }
   }
 };
 
 assert.deepEqual(assignableRoles, ['supplier', 'importer', 'distributor', 'horeca', 'admin']);
-assert.equal(await createUserWithSetupLink(client, ' Person@Example.com ', 'supplier', {organizationName:'Company'}), setupLink);
+assert.equal(await createUserWithSetupLink(client, ' Person@Example.com ', 'supplier', {organizationName:'Company',countryCode:'tn'}), setupLink);
 assert.equal(calls, 1);
 await assert.rejects(() => createUserWithSetupLink(client, 'not-an-email', 'supplier'),
   error => error instanceof AdminUserError && error.code === 'invalidAccount');
@@ -24,21 +24,46 @@ await assert.rejects(() => createUserWithSetupLink(client, 'person@example.com',
   error => error instanceof AdminUserError && error.code === 'invalidAccount');
 await assert.rejects(() => createUserWithSetupLink(client, 'person@example.com', 'wholesaler'),
   error => error instanceof AdminUserError && error.code === 'invalidAccount');
+await assert.rejects(() => createUserWithSetupLink(client, 'person@example.com', 'supplier', {organizationName:'Company'}),
+  error => error instanceof AdminUserError && error.code === 'invalidCountry');
+await assert.rejects(() => createUserWithSetupLink(client, 'person@example.com', 'supplier', {
+  organizationId:'00000000-0000-0000-0000-000000000001',countryCode:'TN'
+}), error => error instanceof AdminUserError && error.code === 'invalidAccount');
 assert.equal(calls, 1);
+let existingOrganizationPayload;
+const existingOrganizationClient={
+  functions:{async invoke(_name,{body}){existingOrganizationPayload=body;return {data:{ok:true,actionLink:setupLink},error:null};}}
+};
+await createUserWithSetupLink(existingOrganizationClient,'existing@example.com','importer',{
+  organizationId:'00000000-0000-0000-0000-000000000001'
+});
+assert.equal(existingOrganizationPayload.countryCode,null,
+  'assigning a user to an existing organization never overwrites its country');
 
 assert.deepEqual(parseCreateUserRequest({
   email: ' Person@Example.com ',
   role: 'importer',
   organizationName: 'Company',
+  countryCode:'TN',
   user_metadata: { role: 'admin' }
-}), { email: 'person@example.com', role: 'importer', organizationName:'Company', organizationId:null });
+}), { email: 'person@example.com', role: 'importer', organizationName:'Company', organizationId:null, countryCode:'TN' });
 assert.throws(() => parseCreateUserRequest({ email: 'person@example.com', role: 'owner' }));
 assert.throws(() => parseCreateUserRequest({ email: 'person@example.com', role: 'wholesaler', organizationName:'Company' }));
 assert.deepEqual(parseCreateUserRequest({
   email: 'person@example.com',
   role: 'admin',
-  organizationName: 'Company'
-}), { email: 'person@example.com', role: 'admin', organizationName:'Company', organizationId:null });
+  organizationName: 'Company',
+  countryCode:'KW'
+}), { email: 'person@example.com', role: 'admin', organizationName:'Company', organizationId:null, countryCode:'KW' });
+assert.deepEqual(parseCreateUserRequest({
+  email:'person@example.com',role:'supplier',organizationId:'00000000-0000-0000-0000-000000000001'
+}), {email:'person@example.com',role:'supplier',organizationName:null,organizationId:'00000000-0000-0000-0000-000000000001',countryCode:null});
+assert.throws(() => parseCreateUserRequest({
+  email:'person@example.com',role:'supplier',organizationName:'Company'
+}),/invalid_country/);
+assert.throws(() => parseCreateUserRequest({
+  email:'person@example.com',role:'supplier',organizationId:'00000000-0000-0000-0000-000000000001',countryCode:'TN'
+}),/invalid_country/);
 
 assert.equal(canManageUsers({
   user_id: 'admin-a', organization_id: 'org-a', role: 'admin', status: 'active'

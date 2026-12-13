@@ -89,6 +89,17 @@ const click=async attributes=>{
 
 resetAdminControl();
 mountAdminControl(host,options);
+assert.match(host.innerHTML,/data-role="supplier"/,'the initial view exposes the supplier actor');
+assert.match(host.innerHTML,/data-role="horeca"/,'all four actor choices are available initially');
+assert.doesNotMatch(host.innerHTML,/data-excel-import|admin-control-products/,
+  'the initial view contains no actor workspace before an actor is selected');
+await click({'[data-role]':{dataset:{role:'supplier'}}});
+assert.match(host.innerHTML,/data-organization-country="KW"/,'supplier countries appear before the organization list');
+assert.doesNotMatch(host.innerHTML,/data-organization="supplier-a"/,'supplier organizations wait for a country selection');
+await click({'[data-organization-country]':{dataset:{organizationCountry:'KW'}}});
+assert.match(host.innerHTML,/data-organization="supplier-a"/);
+assert.doesNotMatch(host.innerHTML,/data-excel-import/,'supplier workspace waits for an organization selection');
+await click({'[data-organization]':{dataset:{organization:'supplier-a'}}});
 assert.match(host.innerHTML,/data-admin-control-status="ready"/,'the header confirms when database-backed data has loaded');
 assert.match(host.innerHTML,/data-excel-import/,'the supplier workspace exposes its Excel upload');
 assert.ok(host.innerHTML.indexOf('data-excel-import')<host.innerHTML.indexOf('admin-control-products'),
@@ -102,6 +113,11 @@ assert.match(excelHost.innerHTML,/^<details class="excel-import"><summary>Upload
 assert.match(host.innerHTML,/<b>1<small>org<\/small><\/b>/,'actor counts come from the organization directory');
 assert.match(host.innerHTML,/<b>2<small>orgs<\/small><\/b>/,'role cards display each active organization count');
 await click({'[data-role]':{dataset:{role:'importer'}}});
+assert.match(host.innerHTML,/data-organization-country="KW"/,'importer countries appear before the organization list');
+assert.doesNotMatch(host.innerHTML,/data-organization="importer-a"/);
+await click({'[data-organization-country]':{dataset:{organizationCountry:'KW'}}});
+assert.match(host.innerHTML,/data-organization="importer-a"/);
+await click({'[data-organization]':{dataset:{organization:'importer-a'}}});
 assert.match(host.innerHTML,/data-excel-import/,'other seller workspaces retain their existing Excel upload');
 assert.match(excelHost.innerHTML,/^<details class="excel-import">/,
   'other seller workspaces retain their existing collapsed import panel');
@@ -205,9 +221,15 @@ assert.match(host.innerHTML,/data-tab="orders" aria-current="page"/,
 resetAdminControl();
 mountAdminControl(host,{...options,language:'ar'});
 assert.match(host.innerHTML,/<section class="admin-control-shell" lang="ar" dir="rtl">/);
-assert.match(host.innerHTML,/تم تحميل بيانات قاعدة البيانات/);
+assert.equal((host.innerHTML.match(/data-role="/g)||[]).length,4,
+  'the Arabic initial view contains only the four actor choices');
+assert.doesNotMatch(host.innerHTML,/تم تحميل بيانات قاعدة البيانات|admin-control-account/,
+  'the Arabic initial view hides organization details and workspace status');
 resetAdminControl();
 mountAdminControl(host,{...options,language:'ar',organizations:[organization('importer-a','importer')]});
+await click({'[data-role]':{dataset:{role:'importer'}}});
+await click({'[data-organization-country]':{dataset:{organizationCountry:'KW'}}});
+await click({'[data-organization]':{dataset:{organization:'importer-a'}}});
 await click({'[data-tab]':{dataset:{tab:'market'}}});
 await click({'[data-quantity]':{dataset:{quantity:'1',product:'offer-a'}}});
 await click({'[data-tab]':{dataset:{tab:'cart'}}});
@@ -219,14 +241,22 @@ assert.equal(pdfOrders.at(-1).language,'ar');
 assert.equal(pdfOrders.at(-1).buyerName,'importer importer-a');
 resetAdminControl();
 mountAdminControl(host,{...options,directoryLoaded:false,directoryLoading:true});
+await click({'[data-role]':{dataset:{role:'supplier'}}});
+await click({'[data-organization-country]':{dataset:{organizationCountry:'KW'}}});
+await click({'[data-organization]':{dataset:{organization:'supplier-a'}}});
 assert.match(host.innerHTML,/data-admin-control-status="loading"/,'database loading is explicit');
 resetAdminControl();
 mountAdminControl(host,{...options,directoryError:'directoryError'});
+await click({'[data-role]':{dataset:{role:'supplier'}}});
+await click({'[data-organization-country]':{dataset:{organizationCountry:'KW'}}});
+await click({'[data-organization]':{dataset:{organization:'supplier-a'}}});
 assert.match(host.innerHTML,/data-admin-control-status="error"/,'database failures never appear as live data');
 console.log('PASS: Admin Control role/org routing, organization-scoped cart retention, retry idempotency and Arabic RTL.');
 
 resetAdminControl();
 mountAdminControl(host,{...options,organizations:[organization('horeca-a','horeca')],products:[{...product,audience_roles:['horeca']}]});
+await click({'[data-role]':{dataset:{role:'horeca'}}});
+await click({'[data-organization]':{dataset:{organization:'horeca-a'}}});
 assert.match(host.innerHTML,/Daily HORECA Order Sheet/);
 assert.match(host.innerHTML,/<table class="gf-sheet">/);
 assert.match(host.innerHTML,/Delivery schedule not configured/);

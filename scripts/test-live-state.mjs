@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { buyerOrderPrintHtml, buyerWhatsAppText, createBuyerOrderDocx } from '../src/buyer-order.js';
+import { countryOptionsFor } from '../src/excel-import.js';
 import { formatMoney, formatPricePerKg } from '../src/catalog-format.js';
+import {
+  formatKuwaitDateTime,
+  parseSupplierOrderSettings,
+  toKuwaitDateTimeInput
+} from '../src/supplier-order-settings.js';
 
 const source = (await readFile(new URL('../src/auth-live.js', import.meta.url), 'utf8'))
   .replace(/^import .*;\r?\n/gm, '');
@@ -33,7 +39,7 @@ const preparedPdfOrders=[];
 const whatsappWindows=[];
 let mountedOriginMap;
 const node = id => {
-  if (!nodes.has(id)) nodes.set(id, {innerHTML:'',textContent:'',value:'',hidden:false,
+  if (!nodes.has(id)) nodes.set(id, {id,innerHTML:'',textContent:'',value:'',hidden:false,
     classList:{toggle(){}},addEventListener(name,fn){this[name]=fn;},setAttribute(name,value){this[name]=value;},reset(){}});
   return nodes.get(id);
 };
@@ -43,6 +49,7 @@ const productUpdates=[];
 let nextProductInsert={data:{id:'admin-created-product',organization_id:'org-supplier',sales_channel:'source',
   status:'published',audience_roles:['importer','horeca'],audience_override:true},error:null};
 const productInserts=[];
+const supplierMinimumUpdates=[];
 const client = {
   auth:{onAuthStateChange(fn){onAuth=fn;},signOut:async()=>({error:null})},
   functions:{async invoke(name,options){
@@ -57,6 +64,15 @@ const client = {
   },
   from(table){
     if(table==='fruidges_orders') return {select(){return this;},order:async()=>({data:orderRows,error:null})};
+    if(table==='fruidges_supplier_order_minimums') {
+      let payload;
+      return {
+        select(){return this;},
+        upsert(values,options){payload=values;supplierMinimumUpdates.push({values,options});return this;},
+        async single(){return {data:payload,error:null};},
+        then(resolve,reject){return Promise.resolve({data:[],error:null}).then(resolve,reject);}
+      };
+    }
     if(table==='fruidges_order_items') {
       let ids=[];
       return {select(){return this;},in(_column,values){ids=values;return this;},
@@ -79,7 +95,9 @@ const context = vm.createContext({
   marketRoleLabels:{en:{supplier:'Supplier',importer:'Importer',distributor:'Distributor',horeca:'HORECA',admin:'Administrator'},ar:{supplier:'مورد',importer:'مستورد',distributor:'موزع',horeca:'هوريكا',admin:'مدير'}},marketRoles:['supplier','importer','distributor','horeca','admin'],sellerRoles:['supplier','importer','distributor'],audienceRoles:['supplier','importer','distributor','horeca'],createClient:()=>client,resolveMembership:async()=>account,
   mountAdminControl(){},resetAdminControl(){},
   createUserWithSetupLink:()=>new Promise(resolve=>{finishLink=resolve;}),
-  escapeHtml:String,formatMoney,formatPricePerKg,formatConverted:String,fxForm:()=>'',fxFields:()=>({}),
+  countryOptionsFor,
+  escapeHtml:String,formatMoney,formatPricePerKg,formatKuwaitDateTime,parseSupplierOrderSettings,
+  toKuwaitDateTimeInput,formatConverted:String,fxForm:()=>'',fxFields:()=>({}),
   validateImage:()=>false,uploadImage:async()=>null,withImageUrls:async(_client,rows)=>rows,
   location:{hash:'',search:''},URLSearchParams,Intl,setTimeout, setInterval(){},
   document:{documentElement:{},hidden:false,body:{appendChild(){}},getElementById:node,querySelector:node,
@@ -182,6 +200,55 @@ assert.equal(JSON.stringify(productUpdates[0]),JSON.stringify({
   filters:[['id','draft-a'],['status','draft']]
 }));
 assert.equal(run('products[0].status'),'published');
+nextProductUpdate={data:{id:'draft-a',is_best_price:true},error:null};
+run('show();');
+assert.match(node('catalog').innerHTML,/data-product-indicator="is_best_price"/,
+  'the supplier sees active controls on its own source products');
+const bestPriceToggle={dataset:{productId:'draft-a',productIndicator:'is_best_price'},
+  closest(selector){return selector==='[data-product-indicator]'?this:null;}};
+await node('root').click({target:bestPriceToggle});
+assert.equal(JSON.stringify(productUpdates[1]),JSON.stringify({
+  values:{is_best_price:true},
+  filters:[['id','draft-a'],['organization_id','org-a']]
+}),'supplier indicator changes persist only the selected product flag');
+assert.equal(run('products[0].is_best_price'),true);
+assert.match(node('catalog').innerHTML,/data-product-indicator="is_best_price"[^>]*aria-pressed="true"/,
+  'the supplier sees the persisted active state after saving');
+
+const supplierAccount={user:{id:'supplier-user'},membership:{role:'supplier',organization_id:'org-supplier',status:'active'}};
+context.supplierAccount=supplierAccount;
+run("current=supplierAccount;language='en';supplierOrderMinimumsLoaded=true;supplierOrderMinimumsError=false;supplierOrderMinimums=[];supplierMinimumsSaving=false;show();renderSupplierOrderMinimums();");
+assert.equal([...node('root').innerHTML.matchAll(/id="supplier-order-minimums-host"/g)].length,1,
+  'the supplier workspace exposes a single settings host');
+assert.match(node('supplier-order-minimums-host').innerHTML,/name="minimum_order_quantity_cartons"/);
+assert.match(node('supplier-order-minimums-host').innerHTML,/name="minimum_order_pallets"/);
+assert.match(node('supplier-order-minimums-host').innerHTML,/name="pre_order_cutoff_at"/);
+assert.match(node('supplier-order-minimums-host').innerHTML,/name="kuwait_arrival_eta"/);
+assert.match(node('supplier-order-minimums-host').innerHTML,/name="cold_chain_flight_uld_reference"/);
+assert.match(node('supplier-order-minimums-host').innerHTML,/Kuwait time/);
+const minimumForm={dataset:{},values:{minimum_order_quantity_cartons:'1.5',minimum_order_pallets:'2'},querySelector(){return {disabled:false,textContent:''};}};
+const minimumSubmitEvent={target:{closest(selector){
+  return selector==='[data-company-country]'?null:selector==='[data-supplier-order-settings]'?minimumForm:null;
+}},preventDefault(){}};
+await node('root').submit(minimumSubmitEvent);
+assert.equal(supplierMinimumUpdates.length,0,'fractional minimum cartons are rejected before persistence');
+assert.equal(node('supplier-order-minimums-host').innerHTML.includes('positive whole number'),true);
+minimumForm.values={
+  minimum_order_quantity_cartons:'24',minimum_order_pallets:'2',
+  pre_order_cutoff_at:'2026-12-10T10:30',kuwait_arrival_eta:'2026-12-11T12:00',
+  cold_chain_flight_uld_reference:'QR-ULD-42'
+};
+await node('root').submit(minimumSubmitEvent);
+assert.deepEqual(JSON.parse(JSON.stringify(supplierMinimumUpdates[0])),{
+  values:{
+    organization_id:'org-supplier',minimum_order_quantity_cartons:24,minimum_order_pallets:2,
+    pre_order_cutoff_at:'2026-12-10T07:30:00.000Z',
+    kuwait_arrival_eta:'2026-12-11T09:00:00.000Z',
+    cold_chain_flight_uld_reference:'QR-ULD-42'
+  },
+  options:{onConflict:'organization_id'}
+});
+assert.match(node('supplier-order-minimums-host').innerHTML,/Supplier order settings saved/);
 
 const buyer={user:{id:'buyer-a',user_metadata:{full_name:'Buyer Agent',role:'admin'}},membership:{role:'importer',organization_id:'org-a',status:'active'}};
 context.buyer=buyer;
@@ -190,7 +257,8 @@ context.horeca=horeca;
 run("current=buyer; buyerView='resale'; products=[draft]; productsLoaded=true; show();");
 assert.doesNotMatch(node('root').innerHTML,/data-publish="draft-a"/);
 await node('catalog').click({target:publishButton});
-assert.equal(productUpdates.length,1,'buyers cannot publish supplier source offers');
+assert.equal(productUpdates.filter(update=>update.values.status==='published').length,1,
+  'buyers cannot publish supplier source offers');
 run("activeAdminView='overview';");
 node('root').click({target:accountsButton});
 assert.equal(run('activeAdminView'),'overview','non-admin roles cannot enter admin views');
@@ -202,12 +270,14 @@ run("buyerView='resale'; products=[resaleDraft]; productsLoaded=true; show();");
 assert.match(node('root').innerHTML,/data-publish="resale-draft-a"/);
 nextProductUpdate={data:{id:'resale-draft-a',status:'published'},error:null};
 await node('catalog').click({target:resalePublishButton});
-assert.equal(productUpdates.length,2,'buyers can publish their own resale offers');
+assert.equal(productUpdates.filter(update=>update.values.status==='published').length,2,
+  'buyers can publish their own resale offers');
 assert.equal(run('products[0].status'),'published');
 
 const liveOffer={...draft,id:'live-source',status:'published',sales_channel:'source',audience_roles:['importer'],
   organization_id:'supplier-org',name_en:'Live apples',origin_country:'TN',
-  stock_cartons:4,price_per_carton:'12.500',currency:'USD'};
+  stock_cartons:4,price_per_carton:'12.500',currency:'USD',
+  is_best_price:true,is_new_item:true,is_price_down:true};
 const zeroWeightOffer={...liveOffer,id:'zero-weight',net_weight_kg:'0.000'};
 const otherOriginOffer={...liveOffer,id:'live-other',name_en:'Live pears',origin_country:'FR'};
 const horecaOffer={...liveOffer,id:'live-horeca',sales_channel:'distribution',audience_roles:['horeca'],
@@ -215,7 +285,7 @@ const horecaOffer={...liveOffer,id:'live-horeca',sales_channel:'distribution',au
 context.liveOffer=liveOffer;
 context.otherOriginOffer=otherOriginOffer;
 context.horecaOffer=horecaOffer;
-run("current=buyer;buyerView='explore';buyerOrigin='';buyerQuantity={};products=[liveOffer,otherOriginOffer,resaleDraft];productsLoaded=true;productsError='';show();");
+run("supplierOrderMinimums=[{organization_id:'supplier-org',minimum_order_quantity_cartons:24,minimum_order_pallets:2,pre_order_cutoff_at:'2026-12-10T07:30:00Z',kuwait_arrival_eta:'2026-12-11T09:00:00Z',cold_chain_flight_uld_reference:'QR-ULD-42'}];supplierOrderMinimumsLoaded=true;supplierOrderMinimumsError=false;current=buyer;buyerView='explore';buyerOrigin='';buyerQuantity={};products=[liveOffer,otherOriginOffer,resaleDraft];productsLoaded=true;productsError='';show();");
 assert.match(node('root').innerHTML,/class="buyer-layout"/);
 assert.match(node('root').innerHTML,/Buyer Agent/,'buyer workspace displays the Auth profile name');
 assert.match(node('root').innerHTML,/Importer \/ Wholesaler/,'buyer workspace displays its server-verified role');
@@ -234,6 +304,21 @@ documentListeners.keydown({key:'Escape'});
 assert.equal(run('workspaceMenuOpen'),false,'Escape closes the workspace menu');
 assert.equal(node('menu-toggle')['aria-expanded'],'false');
 assert.match(node('root').innerHTML,/Live apples/);
+assert.match(run('buyerOfferRow(liveOffer)'),/Minimum order quantity: 24 cartons/);
+assert.match(run('buyerOfferRow(liveOffer)'),/Minimum order pallets: 2 pallets/);
+assert.match(run('buyerOfferRow(liveOffer)'),/10 Dec 2026/,'the live importer card shows the cut-off date');
+assert.match(run('buyerOfferRow(liveOffer)'),/11 Dec 2026/,'the live importer card shows the Kuwait arrival ETA');
+assert.match(run('buyerOfferRow(liveOffer)'),/QR-ULD-42/,'the live importer card shows the flight reference');
+assert.match(run('buyerOfferRow(liveOffer)'),/aria-label="Best price"/,'the live importer sees the active best-price badge');
+assert.match(run('buyerOfferRow(liveOffer)'),/aria-label="New item"/,'the live importer sees the active new-item badge');
+assert.match(run('buyerOfferRow(liveOffer)'),/aria-label="Price reduced"/,'the live importer sees the active price-reduced badge');
+assert.doesNotMatch(run('buyerOfferRow(liveOffer)'),/data-product-indicator=/,'importers cannot edit supplier product highlights');
+run("language='ar';");
+assert.match(run('buyerOfferRow(liveOffer)'),/الحد الأدنى لكمية الطلب/);
+assert.match(run('buyerOfferRow(liveOffer)'),/2 طبالي/);
+run("language='en';");
+assert.doesNotMatch(run("buyerOfferRow({...liveOffer,sales_channel:'resale'})"),/Minimum order quantity/,
+  'only supplier source offers show supplier-level minimums');
 assert.doesNotMatch(node('root').innerHTML,/Unclassified audience/);
 assert.doesNotMatch(node('root').innerHTML,/resale-draft-a/,'the sourcing catalogue excludes resale offers');
 assert.equal(mountedOriginMap.element,node('buyer-map'));
@@ -403,10 +488,27 @@ const adminProducts=[
 context.adminProducts=adminProducts;
 run("current=account; busy=false; products=adminProducts; productsLoading=false; productsLoaded=true; productsError=''; activeAdminView='overview'; language='en'; show();");
 assert.match(node('root').innerHTML,/data-admin-view="overview"/);
+assert.equal(node('menu-toggle').hidden,false,'the administrator burger menu remains available');
+assert.equal(node('menu-toggle')['data-menu-context'],'workspace','the burger menu opens the authenticated workspace navigation');
 assert.match(node('root').innerHTML,/Admin Operator/,'administrator workspace displays the Auth profile name');
 assert.match(node('root').innerHTML,/Administrator/,'administrator workspace displays its membership role');
 assert.match(node('root').innerHTML,/id="admin-total-products" aria-live="polite">3/);
 assert.doesNotMatch(node('root').innerHTML,/id="create-user"/);
+for(const view of ['overview','admin-control','suppliers','buyers','distributors','restaurants','products','accounts','requests','orders','analytics']){
+  const markup=run(`activeAdminView='${view}'; adminWorkspace()`);
+  const navs=[...markup.matchAll(/<nav class="admin-nav"[\s\S]*?<\/nav>/g)];
+  assert.equal(navs.length,1,`${view} has one administrator menu in the drawer`);
+  assert.match(navs[0][0],new RegExp(`data-admin-view="${view}"[^>]*aria-current="page"`),
+    `${view} is marked as the active page in the burger menu`);
+  const drawer=markup.match(/<aside class="workspace-drawer"[\s\S]*?<\/aside>/)?.[0]||'';
+  assert.match(drawer,/class="admin-nav"/,`${view} admin navigation is inside the burger drawer`);
+  assert.doesNotMatch(markup.replace(drawer,''),/class="admin-nav"/,
+    `${view} has no duplicate administrator menu outside the burger drawer`);
+}
+run("language='ar'; activeAdminView='admin-control';");
+assert.match(run('adminWorkspace()'),/aria-label="قائمة المسؤول"/,
+  'the burger menu has an Arabic accessible name');
+run("language='en'; activeAdminView='overview';");
 run("productsError='catalogError'; show();");
 assert.match(node('root').innerHTML,/id="admin-products-error" class="error" role="alert">The catalogue could not be loaded/);
 assert.match(node('root').innerHTML,/id="admin-total-products" aria-live="polite">—/);
@@ -416,6 +518,18 @@ assert.equal(run('activeAdminView'),'accounts');
 assert.match(node('root').innerHTML,/id="create-user"/);
 assert.match(node('root').innerHTML,/id="admin-user-directory"/);
 assert.match(node('root').innerHTML,/id="create-user"/,'Account creation remains available alongside the directory');
+assert.match(node('root').innerHTML,/id="organization-country"/,'new organizations can be assigned a country');
+assert.equal((node('root').innerHTML.match(/<option value="[A-Z]{2}">/g)||[]).length,249,
+  'the organization-country selector uses the complete ISO country list');
+node('organization-name').value='New supplier';
+node('root').input({target:node('organization-name')});
+assert.equal(node('organization-country').required,true,'country is required when creating an organization');
+node('organization-id').value='00000000-0000-0000-0000-000000000001';
+node('root').input({target:node('organization-id')});
+assert.equal(node('organization-country').disabled,true,'an existing organization country cannot be overwritten in account creation');
+node('organization-id').value='';
+node('organization-name').value='';
+node('root').input({target:node('organization-name')});
 const requestsButton={dataset:{adminView:'requests'},closest(selector){return selector==='[data-admin-view]'?this:null;}};
 node('root').click({target:requestsButton});
 assert.match(node('root').innerHTML,/id="admin-user-directory"/);
