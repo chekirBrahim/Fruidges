@@ -17,8 +17,9 @@ export function parsePriceCsv(text, products) {
 
 // Presentation adapter for admin-controle.html. It never owns or persists business data.
 export function adminTemplate(view) {
-  const {role, organization, organizations, products, available, selected, language, ui, busy, status, statusLabel, legacy, identity, actorSelection, organizationSelection, adminViews, activeAdminView, supplierOrderMinimums, supplierOrderMinimumsLoaded, supplierOrderMinimumsError} = view;
+  const {role, organization, organizations, products, available, selected, language, ui, busy, status, statusLabel, legacy, identity, actorSelection, organizationSelection, adminViews, activeAdminView, supplierOrderMinimums, supplierOrderMinimumsLoaded, supplierOrderMinimumsError, variant, selectedOrganizationCountry, directoryLoading, directoryError} = view;
   const ar=language==='ar';
+  const bis=variant==='bis';
   const l=(en,arabic)=>e(ar?arabic:en);
   const missing=l('Not configured','غير مهيأ');
   const minimums=Array.isArray(supplierOrderMinimums)?supplierOrderMinimums:[];
@@ -139,7 +140,7 @@ export function adminTemplate(view) {
     return `<div class="ac-formula"><strong>${l('Supplier order minimums','الحدود الدنيا لطلبات المورد')}</strong>${suppliers.map(id=>`<p>${e(organizations.find(item=>item.id===id)?.name||l('Supplier','المورد'))}: ${e(minimumSummary(id))}</p>`).join('')}</div>`;
   };
   const moq=()=>`<div class="flex justify-between text-xs mb-1"><span>${l('Airfreight Consolidation MOQ','الحد الأدنى لتجميع الشحن الجوي')}</span><strong>${missing}</strong></div><div class="progress-track"><div class="progress-fill" style="width:0"></div></div>${supplierMinimumsList()}`;
-  const orgSelect=()=>`<select class="select" data-template-organization aria-label="${l('Acting organization','المؤسسة الحالية')}">${organizations.filter(o=>o.membership_counts?.[role]?.active>0).map(o=>`<option value="${e(o.id)}" ${organization?.id===o.id?'selected':''}>${e(o.name)}</option>`).join('')}</select>`;
+  const orgSelect=()=>bis?'':`<select class="select" data-template-organization aria-label="${l('Acting organization','المؤسسة الحالية')}">${organizations.filter(o=>o.membership_counts?.[role]?.active>0).map(o=>`<option value="${e(o.id)}" ${organization?.id===o.id?'selected':''}>${e(o.name)}</option>`).join('')}</select>`;
   const empty=()=>`<p class="text-muted ac-empty">${l('No matching products.','لا توجد منتجات مطابقة.')}</p>`;
   const compactProductList=rows=>`<div class="ac-compact-list">${rows.map(p=>`<button class="compact-row ${qty(p)?'in-po':''}" data-template-detail="${e(p.id)}">
     <span class="compact-product-identity">${thumb(p)}<span class="compact-product-copy">
@@ -202,7 +203,131 @@ export function adminTemplate(view) {
     :`<div class="ac-formula"><div class="flex justify-between"><span>${l('Live FX Rate','سعر الصرف')}</span><strong>—</strong></div><div class="flex justify-between"><span>${l('Freight Pool','تكلفة الشحن')}</span><strong>—</strong></div><div class="flex justify-between"><span>${l('PO MOQ Status','الحد الأدنى للطلب')}</span><strong>${missing}</strong></div><div class="flex justify-between"><span>${l('Cut-Off','الإغلاق')}</span><strong>${missing}</strong></div></div><h3 class="text-xs mb-2">DISPLAY MODE / اللغة</h3><div class="flex gap-2 mb-3">${button('EN','data-template-language="en"')}${button('عربي','data-template-language="ar"')}${button('Bilingual','data-template-language="bilingual"')}</div><h3 class="text-xs mb-2">PORTALS / المنصات</h3><div class="form-grid">${Object.entries(roleNames).map(([r,n],i)=>button(`${i+1}. ${e(n[0])} | ${e(n[1])}`,`data-role="${r}"`,role===r?'primary':'outline')).join('')}</div><div class="form-grid mt-3">${button(l('👤+ Request B2B Access','👤+ طلب حساب'),'data-template-dialog="access"','primary')}${unavailable(l('↺ Reset Demo Data','↺ إعادة بيانات العرض'))}</div>`;
   const drawer=`<dialog class="ac-drawer" data-template-drawer><div class="flex justify-between mb-3"><strong>${adminViews?.length?l('Administrator menu','قائمة المسؤول'):'↕ Fruidges'}</strong>${button('✕','data-template-drawer-close aria-label="Close menu"')}</div>${drawerContent}</dialog>`;
   const header=`<header class="site-header"><div class="container header-inner"><div class="brand"><div class="brand-mark">↕</div><div class="brand-text"><span>Fruidges</span><span class="brand-divider"></span><span class="brand-ar">فرويدجز</span></div></div><nav class="header-nav">${Object.entries(roleNames).map(([r,n])=>`<button class="nav-link ${r===role?'active':''}" data-role="${r}">${e(n[ar?1:0])}</button>`).join('')}</nav><div class="header-actions"><div class="lang-switcher">${button('EN','data-template-language="en"')}${button('عربي','data-template-language="ar"')}${button('Bilingual','data-template-language="bilingual"')}</div><button type="button" class="status-pill" data-template-admin-menu title="Administration"><span class="pulse-dot"></span><span>${l('Administrator','المدير')} · ${e(identity||'')}</span></button>${button(l('👤+ Request Access','👤+ طلب حساب'),'data-template-dialog="access"','primary')}${button('☰',`data-template-menu aria-label="${l('Menu','القائمة')}"`)}</div></div></header>`;
+  const getContent=()=>organizationSelection||(status==='ready'?(role==='supplier'?exporter():role==='importer'?importer():role==='distributor'?distributor():horeca()):`<section class="card" role="status">${e(statusLabel)}</section>`);
+  if(bis){
+    const liveProducts=Array.isArray(products)?products:[];
+    const portalContent={
+      supplier:{title:['Portal A · Supplier / Exporter Hub','بوابة أ · بوابة الموردين والمصدرين'],sub:['Select a supplier country to manage exporters, Cut-Off windows, CIF USD prices & CSV sheets','اختر بلد المؤسسة لإدارة المصدرين ومواعيد الإغلاق وأسعار CIF بالدولار ورفع ملفات CSV'],name:['Supplier Portal','بوابة الموردين'],subName:['Exporters · CIF USD','المصدرون · CIF دولار']},
+      importer:{title:['Portal B · Importer Workspace','بوابة ب · مساحة المستورد'],sub:['Choose an organization country to manage live purchase offers and orders.','اختر بلد المؤسسة لإدارة عروض الشراء والطلبات المباشرة.'],name:['Importer Portal','بوابة المستوردين'],subName:['Status Report · PO','التقارير · أمر الشراء']},
+      distributor:{title:['Portal C · Distributor Workspace','بوابة ج · مساحة الموزع'],sub:['Choose an organization country to manage live distribution offers and orders.','اختر بلد المؤسسة لإدارة عروض التوزيع والطلبات المباشرة.'],name:['Distributor Portal','بوابة الموزعين'],subName:['Kuwait Wholesale · KD','توزيع الجملة · د.ك']},
+      horeca:{title:['Portal D · HoReCa Workspace','بوابة د · مساحة هوريكا'],sub:['Choose an organization country to manage live HoReCa offers and orders.','اختر بلد المؤسسة لإدارة عروض هوريكا والطلبات المباشرة.'],name:['HoReCa Portal','بوابة الفنادق والمطاعم'],subName:['Shuwaikh 2°C–4°C','الشويخ المبرد ٢-٤°م']}
+    };
+    const roleOrder=['supplier','importer','distributor','horeca'];
+    const roleOrgs=role?organizations.filter(org=>org.membership_counts?.[role]?.active>0):[];
+    const countryCode=org=>org.country_code||'__missing__';
+    const countryName=code=>{
+      if(code==='__missing__')return l('Country not provided','البلد غير محدد');
+      try{return new Intl.DisplayNames([language],{type:'region'}).of(String(code).toUpperCase())||code;}
+      catch{return code;}
+    };
+    const countryFlag=code=>/^[A-Z]{2}$/i.test(String(code||''))
+      ?String.fromCodePoint(...[...String(code).toUpperCase()].map(letter=>127397+letter.charCodeAt(0))):'🌐';
+    const roleChannels={supplier:'source',importer:'resale',distributor:'distribution'};
+    const productsFor=org=>liveProducts.filter(product=>product.organization_id===org.id&&
+      (!roleChannels[role]||product.sales_channel===roleChannels[role]));
+    const countries=[...new Set(roleOrgs.map(countryCode))].sort();
+    const countryOrganizations=selectedOrganizationCountry
+      ?roleOrgs.filter(org=>countryCode(org)===selectedOrganizationCountry):[];
+    const roleButtons=roleOrder.map((item,index)=>{
+      const count=organizations.filter(org=>org.membership_counts?.[item]?.active>0).length;
+      const labels=portalContent[item];
+      return `<button type="button" class="portal-tab${role===item?' is-active':''}" data-role="${item}" aria-pressed="${role===item}"${!count||busy?' disabled':''}>
+        <span class="portal-tab-badge">${String.fromCharCode(65+index)}</span>
+        <span class="min-w-0"><span class="portal-tab-title truncate">${l(labels.name[0],labels.name[1])}</span>
+        <span class="portal-tab-sub truncate">${l(labels.subName[0],labels.subName[1])}</span></span></button>`;
+    }).join('');
+    const statusClass=status==='ready'?'badge-emerald':status==='error'?'badge-rose':'badge-amber';
+    const statusBadge=`<span class="badge ${statusClass}" role="status" data-admin-control-status="${e(status||'loading')}">${e(statusLabel||l('Loading database data…','جارٍ تحميل بيانات قاعدة البيانات…'))}</span>`;
+    const countryTiles=countries.map(code=>{
+      const grouped=roleOrgs.filter(org=>countryCode(org)===code);
+      const lotCount=grouped.reduce((count,org)=>count+productsFor(org).length,0);
+      const organizationLabel=role==='supplier'
+        ?l(grouped.length===1?'supplier':'suppliers',grouped.length===1?'مورد':'موردين')
+        :l(grouped.length===1?'organization':'organizations',grouped.length===1?'مؤسسة':'مؤسسات');
+      const productLabel=role==='supplier'?l('lots','أصناف'):l('products','منتجات');
+      return `<button type="button" class="surface-interactive country-tile" data-organization-country="${e(code)}" aria-pressed="false"${busy?' disabled':''}>
+        <span class="country-tile-top"><span class="country-flag" aria-hidden="true">${countryFlag(code)}</span><span style="color:var(--ink-400);" aria-hidden="true">›</span></span>
+        <span class="country-name">${e(countryName(code))}</span>
+        <span class="country-meta">${grouped.length} ${organizationLabel} · ${lotCount} ${productLabel}</span>
+      </button>`;
+    }).join('');
+    const organizationTiles=countryOrganizations.map(org=>{
+      const count=productsFor(org).length;
+      const itemLabel=role==='supplier'
+        ?l(count===1?'active export lot':'active export lots',count===1?'صنف تصدير نشط':'أصناف تصدير نشطة')
+        :l(count===1?'live product':'live products',count===1?'منتج مباشر':'منتجات مباشرة');
+      return `<button type="button" class="surface-interactive supplier-tile" data-organization="${e(org.id)}" aria-pressed="${org.id===organization?.id}"${busy?' disabled':''}>
+        <span class="row-between w-full"><span class="supplier-name">${e(org.name)}</span><span class="badge badge-emerald font-mono-tabular">${count}</span></span>
+        <span class="country-meta">${e(countryName(countryCode(org)))}</span>
+        <span class="row-between w-full" style="font-size:11.5px;color:var(--ink-600);padding-top:4px;border-top:1px solid rgba(15,23,42,0.06);">
+          <span>${count} ${itemLabel}</span><span class="row" style="gap:4px;color:var(--emerald-800);font-weight:700;">${l('Manage','إدارة')} ›</span>
+        </span></button>`;
+    }).join('');
+    const content=getContent();
+    const tabLabels={offers:['Offers','العروض'],market:['Purchase offers','عروض الشراء'],cart:['Cart','السلة'],orders:['Orders','الطلبات']};
+    const tabs=organization?(role==='supplier'?['offers','orders']:role==='importer'?['offers','market','cart','orders']:role==='distributor'?['offers','market','orders']:['market','orders']):[];
+    const cartCount=Object.values(selected||{}).filter(value=>Number(value)>0).length;
+    const tabButtons=tabs.map(tab=>`<button type="button" class="btn ${view.tab===tab?'btn-primary':'btn-secondary'} btn-sm" data-tab="${tab}" aria-current="${view.tab===tab?'page':'false'}">${e(tabLabels[tab][ar?1:0])}${tab==='cart'&&cartCount?` (${cartCount})`:''}</button>`).join('');
+    const statusContent=directoryError
+      ?`<section class="surface-card card-pad" role="alert"><span class="badge badge-rose">${l('The actor directory could not be loaded. Confirm the secure admin-organizations service.','تعذر تحميل دليل الجهات. تحقق من خدمة admin-organizations الآمنة.')}</span></section>`
+      :directoryLoading
+        ?`<section class="surface-card card-pad" role="status">${l('Loading active organizations…','جارٍ تحميل المؤسسات النشطة…')}</section>`
+        :!roleOrgs.length
+          ?`<section class="surface-card card-pad" role="status">${l('No active organization has this role.','لا توجد مؤسسة نشطة لهذا الدور.')}</section>`
+          :!selectedOrganizationCountry
+            ?`<section class="surface-card card-pad stack-md">
+              <div class="row"><span class="section-header-icon icon-emerald" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></span><div>
+                <h1 class="section-title">${l(portalContent[role].title[0],portalContent[role].title[1])}</h1>
+                <p class="section-sub">${l(portalContent[role].sub[0],portalContent[role].sub[1])}</p></div></div>
+              <div class="grid-countries">${countryTiles||`<p class="text-muted">${l('No country data is available.','بيانات البلدان غير متاحة.')}</p>`}</div>
+            </section>`
+            :!organization
+              ?`<div class="stack-md">
+                <div class="surface-card breadcrumb-bar">
+                  <button type="button" class="btn btn-secondary btn-sm" data-organization-country="">‹ <span>${l('Countries','الدول')}</span></button>
+                  <span class="row"><span class="country-flag" aria-hidden="true">${countryFlag(selectedOrganizationCountry)}</span><strong>${e(countryName(selectedOrganizationCountry))}</strong></span>
+                  <span class="badge badge-slate">${countryOrganizations.length} ${l(countryOrganizations.length===1?'organization':'organizations',countryOrganizations.length===1?'مؤسسة':'مؤسسات')}</span>
+                </div>
+                <section class="surface-card card-pad stack-md">
+                  <div><h2 class="section-title">${l(role==='supplier'?'Select Exporter / Packing House':'Select organization',role==='supplier'?'اختر المصدّر / محطة التعبئة':'اختر المؤسسة')}</h2>
+                  <p class="section-sub">${l('Choose an organization to open its live workspace and manage current products and orders.','اختر مؤسسة لفتح مساحة العمل المباشرة وإدارة المنتجات والطلبات الحالية.')}</p></div>
+                  <div class="grid-suppliers">${organizationTiles||`<p class="text-muted">${l('No active organizations are available in this country.','لا توجد مؤسسات نشطة في هذا البلد.')}</p>`}</div>
+                </section></div>`
+              :status!=='ready'
+                ?`<section class="surface-card card-pad" role="status">${e(statusLabel||l('Loading database data…','جارٍ تحميل بيانات قاعدة البيانات…'))}</section>`
+                :`<div class="stack-md">
+                  <div class="surface-card breadcrumb-bar">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bis-back-organizations>‹ <span>${e(countryName(selectedOrganizationCountry))}</span></button>
+                    <strong>${e(organization.name)}</strong>${statusBadge}
+                  </div>
+                  ${view.notice||''}
+                  ${tabButtons?`<nav class="row-wrap" aria-label="${e(roleNames[role]?.[ar?1:0]||l('Workspace','مساحة العمل'))}">${tabButtons}</nav>`:''}
+                  <div id="portal-root" aria-live="polite">${view.tab==='orders'||view.tab==='cart'?legacy:content}</div>
+                </div>`;
+    const drawerContent=Array.isArray(adminViews)&&adminViews.length
+      ?`<nav class="ac-admin-drawer-nav" aria-label="${l('Administrator navigation','قائمة المسؤول')}">
+        ${adminViews.map(item=>button(e(item.label),`data-admin-view="${e(item.id)}" ${item.id===activeAdminView?'aria-current="page"':''}`,item.id===activeAdminView?'primary':'outline')).join('')}
+      </nav>`:'';
+    const bisDrawer=`<dialog id="admin-bis-menu" class="ac-drawer" aria-labelledby="admin-bis-menu-title" data-template-drawer><div class="flex justify-between mb-3"><strong id="admin-bis-menu-title">${l('Administrator menu','قائمة المسؤول')}</strong>${button('✕',`data-template-drawer-close aria-label="${l('Close menu','إغلاق القائمة')}"`)}</div>${drawerContent}</dialog>`;
+    return `<div class="ac-template ac-template-bis lang-${language}" dir="${ar?'rtl':'ltr'}" lang="${language}">
+      <header class="site-header no-print"><div class="container header-inner">
+        <div class="brand-btn"><span class="brand-logo" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 20A7 7 0 0 1 4 13C4 5 19 3 21 3c0 2-2 17-10 17"/><path d="M8 16c2-2 5-5 8-7"/></svg></span>
+          <span><span class="brand-title">FRUIDGE SG <span style="font-weight:600;color:var(--emerald-700);">Pte. Ltd.</span></span><span class="brand-sub">${l('Singapore ⇄ Kuwait Cold-Chain B2B','منصة التجارة المبردة · سنغافورة ⇄ الكويت')}</span></span></div>
+        <div class="header-actions"><div class="lang-switch" role="group" aria-label="${l('Language','اللغة')}">
+          <button type="button" class="lang-btn${ar?'':' is-active'}" data-template-language="en" aria-pressed="${!ar}">EN</button>
+          <button type="button" class="lang-btn font-arabic${ar?' is-active':''}" data-template-language="ar" aria-pressed="${ar}">عربي</button></div>
+          <button type="button" class="btn btn-secondary btn-sm desktop-only" data-bis-reset title="${l('Reset view','إعادة ضبط العرض')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 2v6h6"/><path d="M3.05 11a9 9 0 1 1 .5 5.2"/></svg><span>${l('Reset','إعادة ضبط')}</span></button>
+          <button type="button" class="btn btn-primary btn-sm desktop-only" data-template-dialog="access"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg><span>${l('Request Access','طلب عضوية')}</span></button>
+          <button type="button" class="btn btn-secondary btn-sm" data-admin-view="admin-control"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z"/><path d="m9 12 2 2 4-4"/></svg><span>${l('Admin Control','لوحة التحكم')}</span></button>
+          <button type="button" class="icon-btn" data-template-menu aria-label="${l('Menu','القائمة')}" aria-haspopup="dialog" aria-controls="admin-bis-menu"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+        </div></div></header>
+      <nav class="portal-switcher-bar no-print" aria-label="${l('Trade Portals','بوابات التجارة')}"><div class="container portal-tabs">${roleButtons}</div></nav>
+      <main class="app-main no-print"><div class="container">${statusContent}</div></main>
+      <footer class="site-footer no-print"><div class="container row-between"><div><strong>FRUIDGE SG Pte. Ltd.</strong> · ${l('Singapore ⇄ Kuwait Cold-Chain B2B','منصة التجارة المبردة · سنغافورة ⇄ الكويت')}</div>${statusBadge}</div></footer>
+      ${bisDrawer}<dialog class="ac-modal" data-template-modal><button type="button" class="modal-close" data-template-close aria-label="${l('Close','إغلاق')}">✕</button><div data-template-modal-content></div></dialog>
+      <div class="toast-container" aria-live="polite"></div><div id="print-area"></div></div>`;
+  }
   if(actorSelection)return `<div class="ac-template lang-${ui.display||'bilingual'}" dir="${ar?'rtl':'ltr'}" lang="${language}">${header}<div class="container ac-main">${view.notice||''}<section class="card ac-switcher"><div class="portal-switcher">${portals}</div></section></div>${drawer}<dialog class="ac-modal"><button type="button" class="modal-close" data-template-close aria-label="${l('Close','إغلاق')}">✕</button><div data-template-modal-content></div></dialog></div>`;
-  const content=organizationSelection||(status==='ready'?(role==='supplier'?exporter():role==='importer'?importer():role==='distributor'?distributor():horeca()):`<section class="card" role="status">${e(statusLabel)}</section>`);
+  const content=getContent();
   return `<div class="ac-template lang-${ui.display||'bilingual'}" dir="${ar?'rtl':'ltr'}" lang="${language}"><header class="site-header"><div class="container header-inner"><div class="brand"><div class="brand-mark">↕</div><div class="brand-text"><span>Fruidges</span><span class="brand-divider"></span><span class="brand-ar">فرويدجز</span></div></div><nav class="header-nav">${Object.entries(roleNames).map(([r,n])=>`<button class="nav-link ${r===role?'active':''}" data-role="${r}">${e(n[ar?1:0])}</button>`).join('')}</nav><div class="header-actions"><div class="lang-switcher">${button('EN','data-template-language="en"')}${button('عربي','data-template-language="ar"')}${button('Bilingual','data-template-language="bilingual"')}</div><button type="button" class="status-pill" data-template-admin-menu title="Administration"><span class="pulse-dot"></span><span>${l('Administrator','المدير')} · ${e(identity||'')}</span></button>${button(l('👤+ Request Access','👤+ طلب حساب'),'data-template-dialog="access"','primary')}${button('☰',`data-template-menu aria-label="${l('Menu','القائمة')}"`)}</div></div></header><div class="container ac-main"><section class="card ac-switcher"><div class="portal-switcher">${portals}</div></section>${view.notice||''}<div id="portal-root">${view.tab==='orders'||view.tab==='cart'?legacy:content}</div></div><footer class="ac-footer"><div class="container flex flex-wrap justify-between gap-3"><div><strong>Fruidges</strong> · ${l('Cold-Chain Fresh Produce Trade Hub','منصة تجارة المنتجات الطازجة المبردة')}</div><div class="flex gap-3"><span class="badge badge-${status==='ready'?'mint':'amber'}" role="status" data-admin-control-status="${status}">${e(statusLabel)}</span>${unavailable(l('Reset Demo Data','إعادة بيانات العرض'))}</div></div></footer>${drawer}<dialog class="ac-modal" data-template-modal><button type="button" class="modal-close" data-template-close aria-label="${l('Close','إغلاق')}">✕</button><div data-template-modal-content></div></dialog><div class="toast-container" aria-live="polite"></div><div id="print-area"></div></div>`;
 }

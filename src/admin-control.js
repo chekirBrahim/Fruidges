@@ -148,6 +148,7 @@ const messages = {
 };
 
 let selectedRole = '';
+let bisSelectionInitialized = false;
 let templateUi = {origin:'',category:'',search:'',supplierSearch:'',supplierIndicator:'',supplierStock:'',mode:'compact',distributor:'pricing'};
 let selectedOrganizationId = '';
 let selectedOrganizationCountry = '';
@@ -172,6 +173,7 @@ let cartPdfRequest = 0;
 export function resetAdminControl() {
   templateUi = {origin:'',category:'',search:'',supplierSearch:'',supplierIndicator:'',supplierStock:'',mode:'compact',distributor:'pricing'};
   selectedRole = '';
+  bisSelectionInitialized = false;
   selectedOrganizationId = '';
   selectedOrganizationCountry = '';
   activeTab = 'offers';
@@ -636,15 +638,19 @@ function renderMarkup(host, options, organizations, pdfState) {
     if(options.template)return adminTemplate({
       actorSelection:true,role:'',organization:null,organizations,products:[],available:[],selected:{},
       language,ui:templateUi,identity:options.identity,adminViews:options.adminViews,
-      activeAdminView:options.activeAdminView,notice
+      activeAdminView:options.activeAdminView,variant:options.variant,notice,
+      status:dataStatus,statusLabel:t(dataStatus==='ready'?'databaseReady':dataStatus==='error'?'databaseUnavailable':'databaseLoading'),
+      directoryLoading:options.directoryLoading,directoryError:options.directoryError
     });
     return `<section class="admin-control-shell" lang="${language}" dir="${language==='ar'?'rtl':'ltr'}"><nav class="admin-control-roles" aria-label="${escapeHtml(t('actorWorkspaces'))}">${roleTabs}</nav></section>`;
   }
   if(!organization){
     if(options.template)return adminTemplate({
-      role:selectedRole,organization:null,organizations,products:[],available:[],selected:{},
+      role:selectedRole,organization:null,organizations,products:options.products,available:[],selected:{},
       language,ui:templateUi,busy:operationBusy,status:dataStatus,statusLabel:t(dataStatus==='ready'?'databaseReady':dataStatus==='error'?'databaseUnavailable':'databaseLoading'),
-      identity:options.identity,adminViews:options.adminViews,activeAdminView:options.activeAdminView,organizationSelection,notice
+      identity:options.identity,adminViews:options.adminViews,activeAdminView:options.activeAdminView,
+      variant:options.variant,selectedOrganizationCountry,directoryLoading:options.directoryLoading,
+      directoryError:options.directoryError,organizationSelection,notice
     });
     return `<section class="admin-control-shell" lang="${language}" dir="${language==='ar'?'rtl':'ltr'}">
       <nav class="admin-control-roles" aria-label="${escapeHtml(t('actorWorkspaces'))}">${roleTabs}</nav>
@@ -676,7 +682,8 @@ function renderMarkup(host, options, organizations, pdfState) {
     supplierOrderMinimumsError:options.supplierOrderMinimumsError,
     selected:selectedCart,language,ui:templateUi,busy:operationBusy,status:dataStatus,statusLabel:dataStatusLabel,
     legacy:content,tab:activeTab,identity:options.identity,adminViews:options.adminViews,activeAdminView:options.activeAdminView,
-    notice
+    variant:options.variant,selectedOrganizationCountry,directoryLoading:options.directoryLoading,
+    directoryError:options.directoryError,notice
     });
   }
   return `<section class="admin-control-shell" lang="${language}" dir="${language==='ar'?'rtl':'ltr'}">
@@ -806,6 +813,15 @@ export function mountAdminControl(host, options) {
   const t=key=>messages[language][key]||key;
   const organizations=options.organizations||[];
   const rolesWithAccounts=roles.filter(role=>activeOrganizations(organizations,role).length);
+  if(options.variant==='bis'&&!bisSelectionInitialized){
+    selectedRole=rolesWithAccounts.includes('supplier')?'supplier':rolesWithAccounts[0]||'';
+    selectedOrganizationId='';
+    selectedOrganizationCountry='';
+    activeTab='offers';
+    bisSelectionInitialized=true;
+  }else if(options.variant!=='bis'){
+    bisSelectionInitialized=false;
+  }
   if(selectedRole&&!rolesWithAccounts.includes(selectedRole))selectedRole='';
   const orgs=activeOrganizations(organizations,selectedRole);
   if(!orgs.some(org=>org.id===selectedOrganizationId))selectedOrganizationId='';
@@ -959,6 +975,21 @@ export function mountAdminControl(host, options) {
       }
       const lang=target.closest('[data-template-language]');
       if(lang){templateUi.display=lang.dataset.templateLanguage;options.setLanguage?.(lang.dataset.templateLanguage==='ar'?'ar':'en');return;}
+      if(target.closest('[data-bis-reset]')){
+        selectedRole=rolesWithAccounts.includes('supplier')?'supplier':rolesWithAccounts[0]||'';
+        selectedOrganizationId='';
+        selectedOrganizationCountry='';
+        activeTab='offers';
+        templateUi={origin:'',category:'',search:'',supplierSearch:'',supplierIndicator:'',supplierStock:'',mode:'compact',distributor:'pricing'};
+        statusMessage='';
+        mountAdminControl(host,options);
+        return;
+      }
+      if(target.closest('[data-bis-back-organizations]')){
+        selectedOrganizationId='';
+        render();
+        return;
+      }
       if(target.closest('[data-template-menu]')){q('[data-template-drawer]')?.showModal();return;}
       if(target.closest('[data-template-drawer-close]')){q('[data-template-drawer]')?.close();return;}
       if(target.closest('[data-template-admin-menu]')){options.openMenu?.();return;}
@@ -1129,7 +1160,11 @@ export function mountAdminControl(host, options) {
       return;
     }
     const refresh=event.target.closest('[data-refresh-products]');
-    if(refresh){await options.refreshProducts();return;}
+    if(refresh){
+      await options.refreshDirectory?.();
+      await options.refreshProducts();
+      return;
+    }
     if(event.target.closest('[data-cart-pdf-download]')){
       downloadCartPdf();
       return;
@@ -1179,6 +1214,8 @@ export function mountAdminControl(host, options) {
     if(options.template){
       const csvFile=event.target.closest('[data-template-csv-file]');
       if(csvFile){const file=csvFile.files?.[0];if(file&&file.size<=1000000){const text=await file.text();if(isAlive()&&q('[name="csv"]'))q('[name="csv"]').value=text;}return;}
+      const country=event.target.closest('[data-organization-country]');
+      if(country&&!operationBusy){selectedOrganizationCountry=country.value;selectedOrganizationId='';render();return;}
       const org=event.target.closest('[data-template-organization]');
       if(org&&!operationBusy){selectedOrganizationId=org.value;ordersKey='';ordersLoaded=false;mountAdminControl(host,options);return;}
       const supplierSearch=event.target.closest('[data-template-supplier-search]');
