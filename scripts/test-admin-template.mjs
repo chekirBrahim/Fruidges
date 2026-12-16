@@ -115,6 +115,9 @@ const bisMissingCountryOrg={...organizations[0],id:'supplier-missing-country',co
 const bisMissingCountryPage=adminTemplate({...base,role:'supplier',organization:null,
   organizations:[bisMissingCountryOrg],products:[],variant:'bis',
   selectedOrganizationCountry:'__missing__',adminViews:adminPages,activeAdminView:'admin-control-bis'});
+const bisSupplierWorkspace=adminTemplate({...base,role:'supplier',organization:organizations[0],
+  products:[usd],variant:'bis',selectedOrganizationCountry:'KW',adminViews:adminPages,
+  activeAdminView:'admin-control-bis'});
 const diversityshop={...organizations[0],id:'diversityshoptn',name:'diversityshoptn',country_code:'FR'};
 const diversityshopProduct={...product,id:'diversityshop-lot',organization_id:diversityshop.id,
   origin_country:'AR',sales_channel:'source'};
@@ -146,6 +149,28 @@ assert.doesNotMatch(diversityshopArgentinaPage,/data-organization="diversityshop
   'product origin does not move a supplier into another country');
 assert.match(bisPage,/data-admin-view="admin-control-bis"[^>]*aria-current="page"/,
   'the administrator drawer identifies Admin Control Bis as the active page');
+assert.match(bisSupplierWorkspace,/Batch CSV CIF Price Sheet/,
+  'the Bis supplier workspace presents the live CSV price sheet');
+assert.match(bisSupplierWorkspace,/data-template-csv-sample/,
+  'the Bis supplier workspace offers a sample CIF CSV batch');
+assert.match(bisSupplierWorkspace,/data-template-price="p2"/,
+  'the Bis supplier workspace exposes editable live CIF USD prices');
+assert.match(bisSupplierWorkspace,/Exporter Price List \(CIF USD\)/,
+  'the Bis supplier workspace uses the exporter price-list layout');
+assert.doesNotMatch(bisSupplierWorkspace,/data-template-supplier-search|data-template-supplier-indicator|data-template-supplier-stock|data-origin-filter=/,
+  'the Bis supplier workspace omits the supplier filters');
+assert.match(bisSupplierWorkspace,/data-tab="orders"/,
+  'supplier orders remain reachable from the hamburger menu');
+assert.doesNotMatch(bisSupplierWorkspace,/<nav class="row-wrap"/,
+  'the offers and orders tab strip is hidden from the reference supplier workspace');
+assert.match(bisSupplierWorkspace,/<span class="btn btn-sm (?:btn-emerald-soft|btn-rose-outline)" role="status">(?:OPEN · Lock|LOCKED · Open)<\/span>/,
+  'the booking lock state is informative rather than a clickable toggle');
+const bisPanelStart=bisSupplierWorkspace.indexOf('<div class="grid-2 supplier-workspace-panels">');
+const bisPriceListStart=bisSupplierWorkspace.indexOf('<section class="surface-card exporter-price-list">');
+assert.doesNotMatch(bisSupplierWorkspace.slice(bisPanelStart,bisPriceListStart),/supplier-settings-details/,
+  'supplier settings do not increase the height of the reference panels');
+assert.match(bisSupplierWorkspace,/Exporter Price List[\s\S]*?Edit supplier settings/,
+  'supplier settings remain available below the reference panels');
 assert.match(adminTemplate({...base,role:'supplier',variant:'bis',language:'ar',organization:organizations[0]}),/dir="rtl"/,
   'the Bis layout retains Arabic right-to-left direction');
 const arabicAdminMenu=adminTemplate({...base,role:'supplier',language:'ar',
@@ -165,7 +190,13 @@ const savedMinimumUpdates=[];
 const savedIndicatorUpdates=[];
 const adminProductActions=[];
 const opts={template:true,client:{rpc:async(name,parameters)=>{adminProductActions.push({name,parameters});return {error:null};},from(){return {select(){return this;},or(){return this;},order:async()=>({data:[],error:null})};}},language:'en',organizations,products:[usd],productsLoaded:true,supplierOrderMinimums,supplierOrderMinimumsLoaded:true,supplierOrderMinimumsError:false,directoryLoaded:true,adminViews:adminPages,activeAdminView:'admin-control',isCurrent:()=>true,refreshProducts:async()=>{},saveSupplierOrderSettings:async(organizationId,values)=>{savedMinimumUpdates.push({organizationId,values});return {organization_id:organizationId,...values};},saveProductIndicator:async(productId,field,enabled)=>{savedIndicatorUpdates.push({productId,field,enabled});return {...usd,[field]:enabled};}};
-const bisHost={innerHTML:'',isConnected:true,listeners:{},addEventListener(type,fn){this.listeners[type]=fn;},querySelector(){return null;}};
+const sampleTextarea={value:''};
+let sampleImporterOpened=false;
+const bisHost={innerHTML:'',isConnected:true,listeners:{},addEventListener(type,fn){this.listeners[type]=fn;},querySelector(selector){
+  if(selector==='[data-template-dialog="import"]')return {click(){sampleImporterOpened=true;}};
+  if(selector==='[name="csv"]')return sampleTextarea;
+  return null;
+}};
 resetAdminControl();
 mountAdminControl(bisHost,{...opts,variant:'bis',activeAdminView:'admin-control-bis'});
 assert.match(bisHost.innerHTML,/class="ac-template ac-template-bis/);
@@ -189,6 +220,29 @@ await bisHost.listeners.click({target:{closest(selector){
 }}});
 assert.match(bisHost.innerHTML,/data-organization="supplier"/,
   'choosing a country reveals only its live organizations in the Bis view');
+await bisHost.listeners.click({target:{closest(selector){
+  return selector==='[data-organization]'?{dataset:{organization:'supplier'}}:null;
+}}});
+assert.match(bisHost.innerHTML,/Batch CSV CIF Price Sheet/,
+  'selecting the supplier opens the live Bis workspace');
+await bisHost.listeners.click({target:{closest(selector){
+  return selector==='[data-template-csv-sample]'?{}:null;
+}}});
+assert.equal(sampleImporterOpened,true,'loading a sample opens the live CSV importer');
+assert.equal(sampleTextarea.value,'SKU,CIF_USD\r\nSKU-2,4.50',
+  'the sample CSV is populated from the selected supplier CIF USD products');
+await bisHost.listeners.change({target:{closest(selector){
+  return selector==='[data-template-price]'?{dataset:{templatePrice:'p2'},value:'11.25'}:null;
+}}});
+assert.ok(adminProductActions.some(action=>action.parameters.p_product==='p2'&&
+  action.parameters.p_values.price_per_carton==='11.25'),
+  'inline supplier prices use the live product update RPC');
+await bisHost.listeners.click({target:{closest(selector){
+  return selector==='[data-bis-back-countries]'?{}:null;
+}}});
+assert.match(bisHost.innerHTML,/data-organization-country="KW"/,
+  'the supplier breadcrumb returns to the country selection');
+adminProductActions.length=0;
 const click=attrs=>host.listeners.click({target:{closest:s=>attrs[s]||null}});
 resetAdminControl();mountAdminControl(host,opts);
 assert.match(host.innerHTML,/data-template-menu/,'the initial actor-selection page keeps the template burger button');
@@ -212,6 +266,7 @@ await click({'[data-organization-country]':{dataset:{organizationCountry:'KW'}}}
 assert.match(host.innerHTML,/data-organization="supplier"/);
 await click({'[data-organization]':{dataset:{organization:'supplier'}}});
 assert.match(host.innerHTML,/Pre-Order Cut-Off Schedule &amp; Kuwait Airfreight ETA/,'the supplier cut-off panel appears after selecting a supplier');
+assert.match(host.innerHTML,/class="card ac-supplier-settings"/,'the supplier settings card has a scoped compact layout');
 assert.match(host.innerHTML,/data-supplier-order-settings/,'admin can manage supplier order settings');
 assert.match(host.innerHTML,/data-template-indicator="is_best_price"/,'supplier highlight buttons are interactive');
 assert.match(host.innerHTML,/data-template-indicator="is_best_price" data-template-product="p2"[\s\S]*?aria-pressed="true"/,
