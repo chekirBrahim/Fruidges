@@ -990,6 +990,12 @@ export function mountAdminControl(host, options) {
         render();
         return;
       }
+      if(target.closest('[data-bis-back-countries]')){
+        selectedOrganizationId='';
+        selectedOrganizationCountry='';
+        render();
+        return;
+      }
       if(target.closest('[data-template-menu]')){q('[data-template-drawer]')?.showModal();return;}
       if(target.closest('[data-template-drawer-close]')){q('[data-template-drawer]')?.close();return;}
       if(target.closest('[data-template-admin-menu]')){options.openMenu?.();return;}
@@ -1033,6 +1039,21 @@ export function mountAdminControl(host, options) {
       }
       if(target.closest('[data-template-csv-download]')){
         const url=URL.createObjectURL(new Blob(['SKU,CIF_USD\r\n'],{type:'text/csv'}));const a=document.createElement('a');a.href=url;a.download='price-template.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return;
+      }
+      const sampleCsvButton=target.closest('[data-template-csv-sample]');
+      if(sampleCsvButton){
+        const rows=channelProducts(options.products,selectedOrganization(organizations))
+          .filter(product=>product.sku&&/^[^",]+$/.test(String(product.sku))&&product.currency==='USD'&&product.price_term==='CIF')
+          .slice(0,500)
+          .map(product=>`${product.sku},${product.price_per_carton}`);
+        if(!rows.length)return;
+        const importButton=q('[data-template-dialog="import"]');
+        if(!importButton){setNotice(language==='ar'?'تعذر فتح مستورد CSV.':'Could not open the CSV importer.',true);return;}
+        importButton.click();
+        const textarea=q('[name="csv"]');
+        if(!textarea){setNotice(language==='ar'?'تعذر تحميل بيانات العينة.':'Could not load the sample data.',true);return;}
+        textarea.value=['SKU,CIF_USD',...rows].join('\r\n');
+        return;
       }
       const edit=target.closest('[data-template-edit]');
       if(edit){
@@ -1229,6 +1250,36 @@ export function mountAdminControl(host, options) {
       }
       const search=event.target.closest('[data-template-search]');
       if(search){templateUi.search=search.value;render();return;}
+      const priceInput=event.target.closest('[data-template-price]');
+      if(priceInput){
+        const product=options.products.find(row=>row.id===priceInput.dataset.templatePrice&&row.organization_id===selectedOrganizationId);
+        const value=priceInput.value.trim();
+        if(operationBusy)return;
+        if(selectedRole!=='supplier'||!product||product.sales_channel!=='source'||product.currency!=='USD'||
+          product.price_term!=='CIF'||!/^\d+(?:\.\d{1,3})?$/.test(value)){
+          priceInput.value=String(product?.price_per_carton??'');
+          setNotice(language==='ar'?'أدخل سعر CIF بالدولار صالحاً.':'Enter a valid CIF USD price.',true);
+          return;
+        }
+        operationBusy=true;
+        priceInput.disabled=true;
+        try{
+          const {error}=await client.rpc('fruidges_admin_control_product_action',{
+            p_action:'update',p_role:selectedRole,p_organization:selectedOrganizationId,
+            p_product:product.id,p_values:{price_per_carton:value}
+          });
+          if(error)throw new Error('The server could not update this price.');
+          options.products=options.products.map(row=>row.id===product.id?{...row,price_per_carton:value}:row);
+          if(typeof options.refreshProducts==='function')await options.refreshProducts();
+          setNotice(language==='ar'?'تم تحديث السعر.':'Price updated.');
+        }catch(error){
+          if(isAlive())setNotice(language==='ar'?`تعذر تحديث السعر. ${error.message}`:`Could not update price. ${error.message}`,true);
+        }finally{
+          operationBusy=false;
+          if(host.isConnected&&options.isCurrent())mountAdminControl(host,options);
+        }
+        return;
+      }
     }
     const quantity=event.target.closest('[data-cart-quantity]');
     if(!quantity)return;

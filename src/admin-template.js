@@ -49,7 +49,7 @@ export function adminTemplate(view) {
   const button=(text,attrs='',style='outline')=>`<button type="button" class="btn btn-${style} btn-sm" ${attrs}>${text}</button>`;
   const unavailable=(text)=>button(text,`disabled title="${missing}"`);
   const field=(name,value='',type='text')=>`<label class="field">${name}<input class="input" type="${type}" value="${e(value)}" placeholder="${missing}" disabled></label>`;
-  const card=(title,subtitle,content,actions='')=>`<section class="card"><div class="card-header"><div><h2 class="card-title">${title}</h2><p class="card-subtitle">${subtitle}</p></div>${actions}</div>${content}</section>`;
+  const card=(title,subtitle,content,actions='',className='')=>`<section class="card${className?` ${className}`:''}"><div class="card-header"><div><h2 class="card-title">${title}</h2><p class="card-subtitle">${subtitle}</p></div>${actions}</div>${content}</section>`;
   const price=p=>e(formatMoney(p.price_per_carton,p.currency));
   const kg=p=>e(formatPricePerKg(p.price_per_carton,p.net_weight_kg,p.currency));
   const thumb=p=>p.imageUrl?`<img class="lot-thumb" src="${e(p.imageUrl)}" alt="${e(ar?p.name_ar:p.name_en)}" loading="lazy">`:`<span class="lot-thumb text-xs">${l('No photo','لا توجد صورة')}</span>`;
@@ -103,8 +103,8 @@ export function adminTemplate(view) {
       ${[['',l('All stock levels','كل مستويات المخزون')],['in_stock',l('In stock (cartons)','متوفر (كراتين)')],['out_of_stock',l('Out of stock','نفد المخزون')],['unknown',l('Stock not specified','المخزون غير محدد')]].map(([value,label])=>`<option value="${value}"${(ui.supplierStock||'')===value?' selected':''}>${label}</option>`).join('')}
     </select></label>
   </div>`;
-  const supplierNewProductForm=()=>`<details class="ac-supplier-add-product mb-3">
-    <summary class="btn btn-primary btn-sm">+ ${l('Add product to supplier','إضافة منتج للمورد')}</summary>
+  const supplierNewProductForm=(title=l('Add product to supplier','إضافة منتج للمورد'))=>`<details class="ac-supplier-add-product mb-3">
+    <summary class="btn btn-primary btn-sm">+ ${title}</summary>
     <form data-create-product class="form-grid cols-2 mt-3">
       <label class="field">${l('SKU','رمز المنتج')}<input class="input" name="sku" maxlength="80" required></label>
       <label class="field">${l('Name (English)','الاسم بالإنجليزية')}<input class="input" name="name_en" maxlength="200" required></label>
@@ -175,7 +175,7 @@ export function adminTemplate(view) {
     <p data-supplier-order-settings-status role="${supplierOrderMinimumsError?'alert':'status'}" aria-live="polite">${supplierOrderMinimumsError?l('Supplier order settings could not be loaded. Confirm migration 19.','تعذر تحميل إعدادات طلب المورد. تحقق من تطبيق الترحيل 19.'):!supplierOrderMinimumsLoaded?l('Loading supplier order settings…','جارٍ تحميل إعدادات طلب المورد…'):''}</p>
     <button class="btn btn-primary btn-sm" type="submit"${busy||!supplierOrderMinimumsLoaded||supplierOrderMinimumsError?' disabled':''}>${l('Save supplier settings','حفظ إعدادات المورد')}</button>
   </form>`;
-  const cutOff=()=>card(l('Pre-Order Cut-Off Schedule & Kuwait Airfreight ETA','موعد إغلاق الطلب المسبق وموعد وصول الشحن الجوي'),l('Optional supplier-wide schedule and order minimums. Dates and times use Kuwait time.','جدول وحدود اختيارية على مستوى المورد. التواريخ والأوقات بتوقيت الكويت.'),supplierSettingsForm());
+  const cutOff=()=>card(l('Pre-Order Cut-Off Schedule & Kuwait Airfreight ETA','موعد إغلاق الطلب المسبق وموعد وصول الشحن الجوي'),l('Optional supplier-wide schedule and order minimums. Dates and times use Kuwait time.','جدول وحدود اختيارية على مستوى المورد. التواريخ والأوقات بتوقيت الكويت.'),supplierSettingsForm(),'','ac-supplier-settings');
   const exporter=()=>cutOff()+card(l('Supplier Export Catalog & Price List','كتالوج التصدير وقائمة أسعار الموردين'),l('Filter supplier products by origin and manage their live price list and photos.','صفِّ منتجات المورد حسب المنشأ وأدر قائمة الأسعار والصور المباشرة.'),`${originButtons(products)}<div class="flex justify-end items-center gap-3 mb-3">${button(l('⬆ Upload Price CSV','⬆ تحميل أسعار CSV'),'data-template-dialog="import"')}${button(l('⬇ Export CSV','⬇ تصدير CSV'),'data-template-export')}</div><div class="ac-icon-legend text-xs">${l('Product List Icons','رموز قائمة المنتجات')}: 🔥 ${l('Best Price','أفضل سعر')} · 🌟 ${l('New Item','منتج جديد')} · 🔻 ${l('Price Down','انخفاض السعر')} — ${missing}</div><div class="table-wrap"><table><thead><tr>${[l('Lot / Photo','الدفعة / الصورة'),l('Icons','الرموز'),l('Pack / Net KG','التعبئة / الوزن'),l('Price / Box','السعر / كرتون'),l('Add / Load Photo','إضافة / تحميل صورة')].map(h=>`<th>${h}</th>`).join('')}</thead><tbody>${filter(products).map(p=>`<tr><td><div class="flex items-center gap-3">${thumb(p)}<div>${name(p)}</div></div></td><td>${productIndicatorControls(p)}</td><td><strong>${e(p.packaging)}</strong><div class="text-xs">${e(p.net_weight_kg)} kg</div></td><td>${button(price(p),`data-template-edit="${e(p.id)}"`)}<div class="text-xs text-muted">${e(p.price_term)} · ${e(p.price_destination||'—')}</div></td><td>${button(l('📷 Load Photo','📷 تحميل صورة'),`data-template-edit="${e(p.id)}"`)}</td></tr>`).join('')||`<tr><td colspan="5">${empty()}</td></tr>`}</tbody></table></div>`);
   const engine=()=>card(l('🧮 Live CIF USD to KD Landed Cost Engine','🧮 حساب التكلفة النهائية من USD إلى KWD'),l('Airfreight & clearance pool distributed per net kilogram','توزيع تكلفة الشحن والتخليص حسب الوزن الصافي'),`<div class="form-grid cols-3">${field(l('FX Rate (1 USD to KD)','سعر صرف الدولار إلى الدينار'),'','number')}${field(l('Airfreight & Clearance Pool (KD)','إجمالي الشحن والتخليص بالدينار'),'','number')}${field(l('Consolidation Pool Basis (KG)','وزن تجميع الشحنة (كغ)'),'','number')}</div><div class="ac-formula">${l('Formula','المعادلة')}: Landed / Box = (CIF × FX) + (Net KG × Freight / KG)</div>`,`<span class="badge badge-mint">${missing}</span>`);
   const margin=()=>card(l('📊 Distributor Margin Builder','📊 تحديد هامش الموزع'),missing,`<input type="range" aria-label="${l('Distributor margin','هامش الموزع')}" disabled><div class="form-grid ac-four mt-3">${[8,12,15,20].map(n=>unavailable(`+${n}%`)).join('')}</div><div class="text-xs text-muted mt-3">${l('Landed → Distributor price','التكلفة النهائية ← سعر الموزع')}: —</div>`,`<span class="badge badge-mint">— %</span>`);
@@ -203,7 +203,59 @@ export function adminTemplate(view) {
     :`<div class="ac-formula"><div class="flex justify-between"><span>${l('Live FX Rate','سعر الصرف')}</span><strong>—</strong></div><div class="flex justify-between"><span>${l('Freight Pool','تكلفة الشحن')}</span><strong>—</strong></div><div class="flex justify-between"><span>${l('PO MOQ Status','الحد الأدنى للطلب')}</span><strong>${missing}</strong></div><div class="flex justify-between"><span>${l('Cut-Off','الإغلاق')}</span><strong>${missing}</strong></div></div><h3 class="text-xs mb-2">DISPLAY MODE / اللغة</h3><div class="flex gap-2 mb-3">${button('EN','data-template-language="en"')}${button('عربي','data-template-language="ar"')}${button('Bilingual','data-template-language="bilingual"')}</div><h3 class="text-xs mb-2">PORTALS / المنصات</h3><div class="form-grid">${Object.entries(roleNames).map(([r,n],i)=>button(`${i+1}. ${e(n[0])} | ${e(n[1])}`,`data-role="${r}"`,role===r?'primary':'outline')).join('')}</div><div class="form-grid mt-3">${button(l('👤+ Request B2B Access','👤+ طلب حساب'),'data-template-dialog="access"','primary')}${unavailable(l('↺ Reset Demo Data','↺ إعادة بيانات العرض'))}</div>`;
   const drawer=`<dialog class="ac-drawer" data-template-drawer><div class="flex justify-between mb-3"><strong>${adminViews?.length?l('Administrator menu','قائمة المسؤول'):'↕ Fruidges'}</strong>${button('✕','data-template-drawer-close aria-label="Close menu"')}</div>${drawerContent}</dialog>`;
   const header=`<header class="site-header"><div class="container header-inner"><div class="brand"><div class="brand-mark">↕</div><div class="brand-text"><span>Fruidges</span><span class="brand-divider"></span><span class="brand-ar">فرويدجز</span></div></div><nav class="header-nav">${Object.entries(roleNames).map(([r,n])=>`<button class="nav-link ${r===role?'active':''}" data-role="${r}">${e(n[ar?1:0])}</button>`).join('')}</nav><div class="header-actions"><div class="lang-switcher">${button('EN','data-template-language="en"')}${button('عربي','data-template-language="ar"')}${button('Bilingual','data-template-language="bilingual"')}</div><button type="button" class="status-pill" data-template-admin-menu title="Administration"><span class="pulse-dot"></span><span>${l('Administrator','المدير')} · ${e(identity||'')}</span></button>${button(l('👤+ Request Access','👤+ طلب حساب'),'data-template-dialog="access"','primary')}${button('☰',`data-template-menu aria-label="${l('Menu','القائمة')}"`)}</div></div></header>`;
-  const getContent=()=>organizationSelection||(status==='ready'?(role==='supplier'?exporter():role==='importer'?importer():role==='distributor'?distributor():horeca()):`<section class="card" role="status">${e(statusLabel)}</section>`);
+  const bisSupplierWorkspace=()=>{
+    const supplierProducts=Array.isArray(products)?products:[];
+    const settings=minimumsFor(organization?.id);
+    const cutoffTime=Date.parse(settings?.pre_order_cutoff_at||'');
+    const cutoffOpen=Number.isFinite(cutoffTime)&&cutoffTime>Date.now();
+    const displaySchedule=value=>value?e(formatKuwaitDateTime(value,language)):l('Not configured','غير مهيأ');
+    const priceCurrencies=new Set(supplierProducts.map(product=>product.currency));
+    const priceHeading=priceCurrencies.size===1&&priceCurrencies.has('USD')&&
+      supplierProducts.every(product=>String(product.price_term).toUpperCase()==='CIF')
+      ?l('CIF USD / Box','CIF USD / صندوق'):l('Price / Box','السعر / صندوق');
+    const productRows=supplierProducts.map(product=>{
+      const amount=Number(product.price_per_carton);
+      const priceValue=Number.isFinite(amount)?amount.toFixed(product.currency==='USD'?2:3):String(product.price_per_carton??'');
+      const priceControl=product.currency==='USD'&&product.price_term==='CIF'
+        ?`<div class="row price-cell" dir="ltr"><input type="number" step="0.001" min="0" class="field-input font-mono-tabular exporter-price-input" data-template-price="${e(product.id)}" value="${e(priceValue)}" aria-label="${l('CIF USD per box','سعر CIF بالدولار للصندوق')}">${product.is_price_down===true?`<span class="trend-down" aria-label="${l('Price reduced','انخفاض السعر')}">↓</span>`:''}</div>`
+        :`<button type="button" class="exporter-price-display" data-template-edit="${e(product.id)}">${price(product)}</button>`;
+      return `<tr>
+        <td><button type="button" class="lot-thumb-btn" data-template-edit="${e(product.id)}" aria-label="${l('Edit product photo','تعديل صورة المنتج')}">${thumb(product)}</button></td>
+        <td><div class="exporter-product-name">${e(product.name_en||l('Name not provided','الاسم غير محدد'))}</div><div class="exporter-product-sku">${e(product.sku||'—')} · <span class="ar" lang="ar" dir="rtl">${e(product.name_ar||'')}</span></div></td>
+        <td class="font-mono-tabular exporter-pack">${e(product.packaging||l('Packaging not specified','التعبئة غير محددة'))} · ${e(product.net_weight_kg??'—')} kg</td>
+        <td>${priceControl}</td>
+        <td class="exporter-media">${button(l('Photo','صورة'),`data-template-edit="${e(product.id)}"`,'outline')}</td>
+      </tr>`;
+    }).join('');
+    const sampleCsvAvailable=supplierProducts.some(product=>product.sku&&/^[^",]+$/.test(String(product.sku))&&
+      product.currency==='USD'&&product.price_term==='CIF');
+    return `<div class="grid-2 supplier-workspace-panels">
+      <section class="surface-card card-pad stack-sm">
+        <div class="row-between"><div class="row"><div class="section-header-icon icon-emerald" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></div><div><h2 class="supplier-workspace-title">${l('Cut-Off & Airfreight ETA','موعد الإغلاق والوصول المتوقع')}</h2><p class="supplier-workspace-subtitle">${l('Live booking window synced to Portal B','نافذة الحجز المتزامنة مع بوابة المستورد')}</p></div></div>
+          <span class="btn btn-sm ${cutoffOpen?'btn-emerald-soft':'btn-rose-outline'}" role="status">${cutoffOpen?l('OPEN · Lock','مفتوح · إغلاق'):l('LOCKED · Open','مغلق · فتح')}</span>
+        </div>
+        <div class="stack-sm">
+          <div><label class="supplier-schedule-label">${l('Cut-Off Time','وقت الإغلاق')}</label><input class="field-input w-full font-mono-tabular" value="${displaySchedule(settings?.pre_order_cutoff_at)}" readonly></div>
+          <div><label class="supplier-schedule-label">${l('Kuwait Arrival ETA','الوصول المتوقع للكويت')}</label><input class="field-input w-full" value="${displaySchedule(settings?.kuwait_arrival_eta)}" readonly></div>
+        </div>
+      </section>
+      <section class="surface-card card-pad stack-sm">
+        <div class="row"><div class="section-header-icon icon-sky" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/></svg></div><div><h2 class="supplier-workspace-title">${l('Batch CSV CIF Price Sheet','جدول أسعار CIF عبر CSV')}</h2><p class="supplier-workspace-subtitle">${l('Update live CIF USD prices for this supplier.','حدّث أسعار CIF بالدولار المباشرة لهذا المورد.')}</p></div></div>
+        <div class="row-wrap supplier-csv-actions">
+          <button type="button" class="btn btn-primary btn-sm" data-template-dialog="import">${l('Upload CIF CSV','رفع ملف CIF CSV')}</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-template-csv-sample${sampleCsvAvailable?'':' disabled'}>${l('Load Sample CIF Batch','تحميل عينة أسعار CIF')}</button>
+        </div>
+        <p class="supplier-csv-format">${l('Format: SKU,CIF_USD','الصيغة: SKU,CIF_USD')}</p>
+      </section>
+    </div>
+    <section class="surface-card exporter-price-list">
+      <div class="catalog-header"><div><h2>${l('Exporter Price List (CIF USD)','قائمة أسعار المصدّر (دولار CIF)')} (${supplierProducts.length})</h2><p>${l('Edit CIF USD/box inline or upload lot photos','عدّل سعر الصندوق بالدولار مباشرة أو ارفع صور الأصناف')}</p></div>${supplierNewProductForm(l('Add Export Lot','إضافة صنف تصدير'))}</div>
+      <div class="exporter-table-wrap"><table class="exporter-table"><thead><tr><th>${l('Photo','الصورة')}</th><th>${l('Product / SKU','الصنف / الرمز')}</th><th>${l('Pack & Weight','التعبئة والوزن')}</th><th>${priceHeading}</th><th class="exporter-media">${l('Media','صورة')}</th></tr></thead>
+        <tbody>${productRows||`<tr><td colspan="5" class="exporter-empty">${l('No export lots listed for this supplier yet.','لا توجد أصناف مسجلة لهذا المورد بعد.')}</td></tr>`}</tbody></table></div>
+    </section>
+    <details class="supplier-settings-details supplier-settings-advanced"><summary>${l('Edit supplier settings','تعديل إعدادات المورد')}</summary>${supplierSettingsForm()}</details>`;
+  };
+  const getContent=()=>organizationSelection||(status==='ready'?(bis&&role==='supplier'?bisSupplierWorkspace():role==='supplier'?exporter():role==='importer'?importer():role==='distributor'?distributor():horeca()):`<section class="card" role="status">${e(statusLabel)}</section>`);
   if(bis){
     const liveProducts=Array.isArray(products)?products:[];
     const portalContent={
@@ -220,6 +272,7 @@ export function adminTemplate(view) {
       try{return new Intl.DisplayNames([language],{type:'region'}).of(String(code).toUpperCase())||code;}
       catch{return code;}
     };
+    const organizationCode=organization?.code||organization?.organization_code||'';
     const countryFlag=code=>/^[A-Z]{2}$/i.test(String(code||''))
       ?String.fromCodePoint(...[...String(code).toUpperCase()].map(letter=>127397+letter.charCodeAt(0))):'🌐';
     const roleChannels={supplier:'source',importer:'resale',distributor:'distribution'};
@@ -297,17 +350,24 @@ export function adminTemplate(view) {
                 ?`<section class="surface-card card-pad" role="status">${e(statusLabel||l('Loading database data…','جارٍ تحميل بيانات قاعدة البيانات…'))}</section>`
                 :`<div class="stack-md">
                   <div class="surface-card breadcrumb-bar">
-                    <button type="button" class="btn btn-secondary btn-sm" data-bis-back-organizations>‹ <span>${e(countryName(selectedOrganizationCountry))}</span></button>
-                    <strong>${e(organization.name)}</strong>${statusBadge}
+                    <div class="row-wrap">
+                    <button type="button" class="btn btn-return btn-sm" data-bis-back-countries>‹ <span>${l('Countries','الدول')}</span></button>
+                    <button type="button" class="btn btn-return btn-sm" data-bis-back-organizations>‹ <span>${e(countryName(selectedOrganizationCountry))}</span></button>
+                    ${selectedOrganizationCountry==='__missing__'?'':`<span class="breadcrumb-country-code">${e(selectedOrganizationCountry)}</span>`}
+                    <strong>${e(organization.name)}</strong>${organizationCode?`<span class="badge badge-emerald font-mono-tabular">${e(organizationCode)}</span>`:''}
+                    </div>
                   </div>
                   ${view.notice||''}
-                  ${tabButtons?`<nav class="row-wrap" aria-label="${e(roleNames[role]?.[ar?1:0]||l('Workspace','مساحة العمل'))}">${tabButtons}</nav>`:''}
+                  ${tabButtons&&!(role==='supplier'&&view.tab==='offers')?`<nav class="row-wrap" aria-label="${e(roleNames[role]?.[ar?1:0]||l('Workspace','مساحة العمل'))}">${tabButtons}</nav>`:''}
                   <div id="portal-root" aria-live="polite">${view.tab==='orders'||view.tab==='cart'?legacy:content}</div>
                 </div>`;
     const drawerContent=Array.isArray(adminViews)&&adminViews.length
       ?`<nav class="ac-admin-drawer-nav" aria-label="${l('Administrator navigation','قائمة المسؤول')}">
         ${adminViews.map(item=>button(e(item.label),`data-admin-view="${e(item.id)}" ${item.id===activeAdminView?'aria-current="page"':''}`,item.id===activeAdminView?'primary':'outline')).join('')}
-      </nav>`:'';
+      </nav>${organization&&role==='supplier'?`<nav class="ac-admin-drawer-nav supplier-workspace-nav" aria-label="${l('Supplier workspace','مساحة عمل المورد')}">
+        ${button(l('Offers','العروض'),`data-tab="offers" ${view.tab==='offers'?'aria-current="page"':''}`,view.tab==='offers'?'primary':'outline')}
+        ${button(l('Orders','الطلبات'),`data-tab="orders" ${view.tab==='orders'?'aria-current="page"':''}`,view.tab==='orders'?'primary':'outline')}
+      </nav>`:''}`:'';
     const bisDrawer=`<dialog id="admin-bis-menu" class="ac-drawer" aria-labelledby="admin-bis-menu-title" data-template-drawer><div class="flex justify-between mb-3"><strong id="admin-bis-menu-title">${l('Administrator menu','قائمة المسؤول')}</strong>${button('✕',`data-template-drawer-close aria-label="${l('Close menu','إغلاق القائمة')}"`)}</div>${drawerContent}</dialog>`;
     return `<div class="ac-template ac-template-bis lang-${language}" dir="${ar?'rtl':'ltr'}" lang="${language}">
       <header class="site-header no-print"><div class="container header-inner">
