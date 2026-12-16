@@ -1,4 +1,5 @@
 import './admin-template.css';
+import './admin-template-bis.css';
 import {marketRoles, sellerRoles, audienceRoles, marketRoleLabels} from './market-access.js';
 import {mountExcelImport, countryOptionsFor} from './excel-import.js';
 import {mountAdminUsers} from './admin-panel.js';
@@ -125,7 +126,7 @@ const text = {
     supplier:'Supplier workspace', buyer:'Buyer / Wholesaler workspace',
     buyerRole:'Buyer / Wholesaler', restaurant:'Restaurant workspace',
     admin:'Administrator workspace', catalogTitle:'Product catalogue',
-    adminNavigation:'Administrator navigation', adminOverview:'Overview',adminControl:'Admin Control',
+    adminNavigation:'Administrator navigation', adminOverview:'Overview',adminControl:'Admin Control',adminControlBis:'Admin Control Bis',
     adminRequests:'Access requests', adminAccounts:'Accounts & roles',
     adminProducts:'Products', adminOrders:'Orders', adminAnalytics:'Analytics',
     adminSuppliers:'Suppliers', adminBuyers:'Importers / Wholesalers',
@@ -305,7 +306,7 @@ const text = {
     supplier:'مساحة المورد', buyer:'مساحة المشتري وتاجر الجملة',
     buyerRole:'المشتري / تاجر الجملة', restaurant:'مساحة المطعم',
     admin:'مساحة المسؤول', catalogTitle:'كتالوج المنتجات',
-    adminNavigation:'قائمة المسؤول', adminOverview:'نظرة عامة',adminControl:'لوحة تحكم المدير',
+    adminNavigation:'قائمة المسؤول', adminOverview:'نظرة عامة',adminControl:'لوحة تحكم المدير',adminControlBis:'لوحة تحكم المدير ٢',
     adminRequests:'طلبات الوصول', adminAccounts:'الحسابات والأدوار',
     adminProducts:'المنتجات', adminOrders:'الطلبات', adminAnalytics:'الإحصاءات',
     adminSuppliers:'الموردون', adminBuyers:'المستوردون / تجار الجملة',
@@ -415,7 +416,7 @@ let supplierMinimumsSaving = false;
 let supplierMinimumsMessage = '';
 let supplierMinimumsMessageError = false;
 let setupLink = '';
-let activeAdminView = 'admin-control';
+let activeAdminView = 'admin-control-bis';
 let productPage=0;
 let productFormOpen=false;
 let organizations = [];
@@ -457,7 +458,7 @@ function clearWorkspace() {
   supplierMinimumsMessage = '';
   supplierMinimumsMessageError = false;
   setupLink = '';
-  activeAdminView = 'admin-control';
+  activeAdminView = 'admin-control-bis';
   productPage=0;productFormOpen=false;
   organizations = [];
   directoryLoading = false;
@@ -789,7 +790,7 @@ root.addEventListener('click', async event => {
   show();
   if (adminDirectoryRole(view) || view === 'products') return loadAdminDirectory();
   if (view === 'orders') return loadOrders();
-  if (view === 'admin-control') {
+  if (view === 'admin-control' || view === 'admin-control-bis') {
     loadAdminDirectory();
     if (!productsLoaded) loadProducts();
   }
@@ -1823,6 +1824,7 @@ function syncNewOrganizationCountryField() {
 const adminViews = [
   ['overview', 'adminOverview'],
   ['admin-control', 'adminControl'],
+  ['admin-control-bis', 'adminControlBis'],
   ['suppliers', 'adminSuppliers'],
   ['buyers', 'adminBuyers'],
   ['distributors','adminDistributors'],
@@ -1945,6 +1947,7 @@ function renderAdminControl() {
     supplierOrderMinimums,supplierOrderMinimumsLoaded,supplierOrderMinimumsError,
     adminViews:adminViews.map(([id,label])=>({id,label:t(label)})),activeAdminView,
     template:true,identity:current.user?.user_metadata?.full_name||current.user?.email||current.email||'',
+    variant:activeAdminView==='admin-control-bis'?'bis':'default',
     setLanguage:next=>{language=next;show();},
     openMenu:()=>setWorkspaceMenu(true),
     openAccounts:()=>{activeAdminView='accounts';show();},
@@ -1952,12 +1955,13 @@ function renderAdminControl() {
     isCurrent:()=>current?.membership.role==='admin'&&host.isConnected,
     saveSupplierOrderSettings:persistSupplierOrderSettings,
     saveProductIndicator,
+    refreshDirectory:()=>loadAdminDirectory(true),
     refreshProducts:()=>loadProducts()
   });
 }
 
 function adminPanel() {
-  if (activeAdminView === 'admin-control') {
+  if (activeAdminView === 'admin-control' || activeAdminView === 'admin-control-bis') {
     return `<div id="admin-control-host"></div>`;
   }
   const directoryRole = adminDirectoryRole(activeAdminView);
@@ -2110,7 +2114,8 @@ function show(message = '') {
           <button id="submit" type="submit">${escapeHtml(t('login'))}</button>
         </form>
       </section>`;
-  const adminTemplatePage=current?.membership.role==='admin'&&activeAdminView==='admin-control';
+  const adminTemplatePage=current?.membership.role==='admin'&&
+    ['admin-control','admin-control-bis'].includes(activeAdminView);
   root.classList.toggle('admin-template-page',adminTemplatePage);
   if(!adminTemplatePage) root.innerHTML = gulfPageMarkup(root.innerHTML);
   root.classList.toggle('gulf-full-page', !adminTemplatePage);
@@ -2181,7 +2186,8 @@ function show(message = '') {
   document.getElementById('password-setup')?.addEventListener('submit', setPassword);
   setupExcelImport();
   renderAdminControl();
-  if (current?.membership.role === 'admin' && activeAdminView === 'admin-control' &&
+  if (current?.membership.role === 'admin' &&
+      ['admin-control','admin-control-bis'].includes(activeAdminView) &&
       !directoryLoaded && !directoryLoading && !directoryError) loadAdminDirectory();
   const userDirectory=document.getElementById('admin-user-directory');
   if(current?.membership.role==='admin' && ['accounts','requests'].includes(activeAdminView) && userDirectory?.querySelector){

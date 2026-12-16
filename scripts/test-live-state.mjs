@@ -124,6 +124,8 @@ const context = vm.createContext({
 });
 vm.runInContext(source,context);
 const run = code => vm.runInContext(code,context);
+assert.equal(run('activeAdminView'),'admin-control-bis',
+  'Admin Control Bis is the default administrator page');
 
 run("current=null;passwordSetup=false;busy=false;language='en';show();");
 assert.equal(node('menu-toggle').hidden,false,'the public page exposes the responsive menu');
@@ -139,6 +141,8 @@ await node('logout').click();
 assert.equal(run('products.length'),0);
 assert.equal(run('productsLoading'),false);
 assert.equal(run('setupLink'),'');
+assert.equal(run('activeAdminView'),'admin-control-bis',
+  'a fresh authenticated administrator session defaults to Admin Control Bis');
 
 run('current=account;');
 const pending = run("createUserAccount({preventDefault(){},currentTarget:{reset(){}}})");
@@ -494,7 +498,7 @@ assert.match(node('root').innerHTML,/Admin Operator/,'administrator workspace di
 assert.match(node('root').innerHTML,/Administrator/,'administrator workspace displays its membership role');
 assert.match(node('root').innerHTML,/id="admin-total-products" aria-live="polite">3/);
 assert.doesNotMatch(node('root').innerHTML,/id="create-user"/);
-for(const view of ['overview','admin-control','suppliers','buyers','distributors','restaurants','products','accounts','requests','orders','analytics']){
+for(const view of ['overview','admin-control','admin-control-bis','suppliers','buyers','distributors','restaurants','products','accounts','requests','orders','analytics']){
   const markup=run(`activeAdminView='${view}'; adminWorkspace()`);
   const navs=[...markup.matchAll(/<nav class="admin-nav"[\s\S]*?<\/nav>/g)];
   assert.equal(navs.length,1,`${view} has one administrator menu in the drawer`);
@@ -508,6 +512,9 @@ for(const view of ['overview','admin-control','suppliers','buyers','distributors
 run("language='ar'; activeAdminView='admin-control';");
 assert.match(run('adminWorkspace()'),/aria-label="قائمة المسؤول"/,
   'the burger menu has an Arabic accessible name');
+run("activeAdminView='admin-control-bis';");
+assert.match(run('adminWorkspace()'),/لوحة تحكم المدير ٢/,
+  'Admin Control Bis is translated in the Arabic administrator menu');
 run("language='en'; activeAdminView='overview';");
 run("productsError='catalogError'; show();");
 assert.match(node('root').innerHTML,/id="admin-products-error" class="error" role="alert">The catalogue could not be loaded/);

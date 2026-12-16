@@ -99,7 +99,7 @@ assert.match(supplierDraft,/class="badge badge-amber">Draft/,'draft products are
 assert.match(supplierDraft,/data-publish="draft-product"/,'draft products expose a direct publish action in the supplier list');
 assert.match(adminTemplate({...base,role:'importer',language:'ar'}),/الحدود الدنيا لطلبات المورد/,
   'supplier minimums are displayed in Arabic for the importer');
-const adminPages=[{id:'overview',label:'Overview'},{id:'admin-control',label:'Admin Control'},{id:'accounts',label:'Accounts & roles'}];
+const adminPages=[{id:'overview',label:'Overview'},{id:'admin-control',label:'Admin Control'},{id:'admin-control-bis',label:'Admin Control Bis'},{id:'accounts',label:'Accounts & roles'}];
 const adminMenu=adminTemplate({...base,role:'supplier',adminViews:adminPages,activeAdminView:'admin-control'});
 const adminDrawer=adminMenu.match(/<dialog class="ac-drawer"[\s\S]*?<\/dialog>/)?.[0]||'';
 assert.match(adminDrawer,/aria-label="Administrator navigation"/);
@@ -107,6 +107,47 @@ assert.match(adminDrawer,/data-admin-view="admin-control" aria-current="page"/,
   'the administrator drawer highlights the current admin page');
 assert.doesNotMatch(adminDrawer,/PORTALS|Live FX Rate|Request B2B Access/,
   'the live administrator drawer replaces portal/demo controls with the admin menu');
+const bisPage=adminTemplate({...base,role:'importer',organization:null,variant:'bis',selectedOrganizationCountry:'',
+  adminViews:adminPages,activeAdminView:'admin-control-bis',directoryLoading:false,directoryError:''});
+const bisCountryPage=adminTemplate({...base,role:'importer',organization:null,variant:'bis',selectedOrganizationCountry:'KW',
+  adminViews:adminPages,activeAdminView:'admin-control-bis',directoryLoading:false,directoryError:''});
+const bisMissingCountryOrg={...organizations[0],id:'supplier-missing-country',country_code:null};
+const bisMissingCountryPage=adminTemplate({...base,role:'supplier',organization:null,
+  organizations:[bisMissingCountryOrg],products:[],variant:'bis',
+  selectedOrganizationCountry:'__missing__',adminViews:adminPages,activeAdminView:'admin-control-bis'});
+const diversityshop={...organizations[0],id:'diversityshoptn',name:'diversityshoptn',country_code:'FR'};
+const diversityshopProduct={...product,id:'diversityshop-lot',organization_id:diversityshop.id,
+  origin_country:'AR',sales_channel:'source'};
+const diversityshopFrancePage=adminTemplate({...base,role:'supplier',organization:null,
+  organizations:[diversityshop],products:[diversityshopProduct],variant:'bis',
+  selectedOrganizationCountry:'FR',adminViews:adminPages,activeAdminView:'admin-control-bis'});
+const diversityshopArgentinaPage=adminTemplate({...base,role:'supplier',organization:null,
+  organizations:[diversityshop],products:[diversityshopProduct],variant:'bis',
+  selectedOrganizationCountry:'AR',adminViews:adminPages,activeAdminView:'admin-control-bis'});
+assert.match(bisPage,/class="ac-template ac-template-bis/,'Admin Control Bis uses its isolated standalone-inspired visual skin');
+assert.match(bisPage,/FRUIDGE SG/,'Admin Control Bis uses the standalone reference brand');
+assert.match(bisPage,/class="portal-switcher-bar no-print"/,'Admin Control Bis uses the reference portal navigation');
+assert.match(bisPage,/class="surface-interactive country-tile"/,'Admin Control Bis renders the reference country-card grid');
+assert.match(bisPage,/data-template-menu aria-label="Menu" aria-haspopup="dialog" aria-controls="admin-bis-menu"/,
+  'the Bis burger menu is available at every viewport size');
+assert.match(bisPage,/id="admin-bis-menu" class="ac-drawer" aria-labelledby="admin-bis-menu-title" data-template-drawer/,
+  'the Bis burger menu controls its labeled administrator drawer');
+assert.match(bisPage,/data-admin-control-status="ready"/,'the Bis view retains the live data status');
+assert.match(bisPage,/data-organization-country="KW"/,'the Bis view keeps country selection');
+assert.match(bisCountryPage,/data-organization="importer"/,'the Bis view keeps live organization selection');
+assert.match(bisPage,/data-role="importer" aria-pressed="true"/,'the Bis view keeps the selected live actor');
+assert.match(bisMissingCountryPage,/data-organization="supplier-missing-country"/,
+  'supplier organizations without a country code remain reachable from the Bis country flow');
+assert.match(diversityshopFrancePage,/data-organization="diversityshoptn"/,
+  'supplier country selection follows the organization country code');
+assert.match(diversityshopFrancePage,/data-organization="diversityshoptn"[\s\S]*?France/,
+  'the supplier card displays its organization country rather than product origin');
+assert.doesNotMatch(diversityshopArgentinaPage,/data-organization="diversityshoptn"/,
+  'product origin does not move a supplier into another country');
+assert.match(bisPage,/data-admin-view="admin-control-bis"[^>]*aria-current="page"/,
+  'the administrator drawer identifies Admin Control Bis as the active page');
+assert.match(adminTemplate({...base,role:'supplier',variant:'bis',language:'ar',organization:organizations[0]}),/dir="rtl"/,
+  'the Bis layout retains Arabic right-to-left direction');
 const arabicAdminMenu=adminTemplate({...base,role:'supplier',language:'ar',
   adminViews:adminPages.map((item,index)=>({...item,label:['نظرة عامة','تحكم المدير','الحسابات والأدوار'][index]})),
   activeAdminView:'admin-control'});
@@ -124,6 +165,30 @@ const savedMinimumUpdates=[];
 const savedIndicatorUpdates=[];
 const adminProductActions=[];
 const opts={template:true,client:{rpc:async(name,parameters)=>{adminProductActions.push({name,parameters});return {error:null};},from(){return {select(){return this;},or(){return this;},order:async()=>({data:[],error:null})};}},language:'en',organizations,products:[usd],productsLoaded:true,supplierOrderMinimums,supplierOrderMinimumsLoaded:true,supplierOrderMinimumsError:false,directoryLoaded:true,adminViews:adminPages,activeAdminView:'admin-control',isCurrent:()=>true,refreshProducts:async()=>{},saveSupplierOrderSettings:async(organizationId,values)=>{savedMinimumUpdates.push({organizationId,values});return {organization_id:organizationId,...values};},saveProductIndicator:async(productId,field,enabled)=>{savedIndicatorUpdates.push({productId,field,enabled});return {...usd,[field]:enabled};}};
+const bisHost={innerHTML:'',isConnected:true,listeners:{},addEventListener(type,fn){this.listeners[type]=fn;},querySelector(){return null;}};
+resetAdminControl();
+mountAdminControl(bisHost,{...opts,variant:'bis',activeAdminView:'admin-control-bis'});
+assert.match(bisHost.innerHTML,/class="ac-template ac-template-bis/);
+assert.match(bisHost.innerHTML,/class="portal-tab is-active" data-role="supplier"/,
+  'Admin Control Bis opens on the supplier portal shown in the standalone reference');
+await bisHost.listeners.click({target:{closest(selector){
+  return selector==='[data-role]'?{dataset:{role:'supplier'}}:null;
+}}});
+assert.match(bisHost.innerHTML,/data-organization-country="KW"/);
+assert.doesNotMatch(bisHost.innerHTML,/data-organization-country="TN"/,
+  'supplier country tiles use the organization country, not product origin');
+assert.doesNotMatch(bisHost.innerHTML,/data-organization="supplier"/,
+  'supplier organizations stay unavailable until a country is selected');
+await bisHost.listeners.click({target:{closest(selector){
+  return selector==='[data-organization-country]'?{dataset:{organizationCountry:'TN'}}:null;
+}}});
+assert.doesNotMatch(bisHost.innerHTML,/data-organization="supplier"/,
+  'selecting the product origin does not display a supplier from another country');
+await bisHost.listeners.click({target:{closest(selector){
+  return selector==='[data-organization-country]'?{dataset:{organizationCountry:'KW'}}:null;
+}}});
+assert.match(bisHost.innerHTML,/data-organization="supplier"/,
+  'choosing a country reveals only its live organizations in the Bis view');
 const click=attrs=>host.listeners.click({target:{closest:s=>attrs[s]||null}});
 resetAdminControl();mountAdminControl(host,opts);
 assert.match(host.innerHTML,/data-template-menu/,'the initial actor-selection page keeps the template burger button');
