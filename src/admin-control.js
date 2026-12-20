@@ -149,7 +149,7 @@ const messages = {
 
 let selectedRole = '';
 let bisSelectionInitialized = false;
-let templateUi = {origin:'',category:'',search:'',supplierSearch:'',supplierIndicator:'',supplierStock:'',mode:'compact',distributor:'pricing'};
+let templateUi = {origin:'',category:'',search:'',supplierSearch:'',supplierIndicator:'',supplierStock:'',importerSearch:'',importerFilter:'all',importerSort:'sheet',mode:'compact',distributor:'pricing'};
 let selectedOrganizationId = '';
 let selectedOrganizationCountry = '';
 let activeTab = 'offers';
@@ -171,7 +171,7 @@ let cartPdfState = null;
 let cartPdfRequest = 0;
 
 export function resetAdminControl() {
-  templateUi = {origin:'',category:'',search:'',supplierSearch:'',supplierIndicator:'',supplierStock:'',mode:'compact',distributor:'pricing'};
+  templateUi = {origin:'',category:'',search:'',supplierSearch:'',supplierIndicator:'',supplierStock:'',importerSearch:'',importerFilter:'all',importerSort:'sheet',mode:'compact',distributor:'pricing'};
   selectedRole = '';
   bisSelectionInitialized = false;
   selectedOrganizationId = '';
@@ -678,10 +678,12 @@ function renderMarkup(host, options, organizations, pdfState) {
     role:selectedRole,organization,organizations,products:channelProducts(options.products,organization),
     available:organization?options.products.filter(p=>p.status==='published'&&p.organization_id!==organization.id&&Array.isArray(p.audience_roles)&&p.audience_roles.includes(selectedRole)):[],
     supplierOrderMinimums:options.supplierOrderMinimums,
+    orders,
+    tab:activeTab,
     supplierOrderMinimumsLoaded:options.supplierOrderMinimumsLoaded,
     supplierOrderMinimumsError:options.supplierOrderMinimumsError,
     selected:selectedCart,language,ui:templateUi,busy:operationBusy,status:dataStatus,statusLabel:dataStatusLabel,
-    legacy:content,tab:activeTab,identity:options.identity,adminViews:options.adminViews,activeAdminView:options.activeAdminView,
+    legacy:content,identity:options.identity,adminViews:options.adminViews,activeAdminView:options.activeAdminView,
     variant:options.variant,selectedOrganizationCountry,directoryLoading:options.directoryLoading,
     directoryError:options.directoryError,notice
     });
@@ -955,6 +957,19 @@ export function mountAdminControl(host, options) {
     if(isAlive())render();
   });
   render();
+  host.addEventListener('input',event=>{
+    if(!isAlive()||!options.template||selectedRole!=='importer'||activeTab!=='market')return;
+    const search=event.target.closest('[data-template-importer-search]');
+    if(!search)return;
+    const cursor=search.selectionStart;
+    templateUi.importerSearch=search.value;
+    render();
+    const next=q('[data-template-importer-search]');
+    if(next){
+      next.focus?.();
+      if(Number.isInteger(cursor))next.setSelectionRange?.(cursor,cursor);
+    }
+  });
   host.addEventListener('click',async event=>{
     const roleButton=event.target.closest('[data-role]');
     if(!isAlive())return;
@@ -966,11 +981,17 @@ export function mountAdminControl(host, options) {
       const origin=target.closest('[data-template-origin]');
       const category=target.closest('[data-template-category]');
       const distributor=target.closest('[data-template-distributor]');
+      const importerFilter=target.closest('[data-template-importer-filter]');
       if(mode||origin||category||distributor){
         if(mode)templateUi.mode=mode.dataset.templateMode;
         if(origin)templateUi.origin=origin.dataset.templateOrigin;
         if(category)templateUi.category=category.dataset.templateCategory;
         if(distributor)templateUi.distributor=distributor.dataset.templateDistributor;
+        render();return;
+      }
+      if(importerFilter){
+        templateUi.importerFilter=importerFilter.dataset.templateImporterFilter||'all';
+        if(templateUi.importerFilter==='all')templateUi.importerSearch='';
         render();return;
       }
       const lang=target.closest('[data-template-language]');
@@ -980,7 +1001,7 @@ export function mountAdminControl(host, options) {
         selectedOrganizationId='';
         selectedOrganizationCountry='';
         activeTab='offers';
-        templateUi={origin:'',category:'',search:'',supplierSearch:'',supplierIndicator:'',supplierStock:'',mode:'compact',distributor:'pricing'};
+        templateUi={origin:'',category:'',search:'',supplierSearch:'',supplierIndicator:'',supplierStock:'',importerSearch:'',importerFilter:'all',importerSort:'sheet',mode:'compact',distributor:'pricing'};
         statusMessage='';
         mountAdminControl(host,options);
         return;
@@ -1055,6 +1076,32 @@ export function mountAdminControl(host, options) {
         textarea.value=['SKU,CIF_USD',...rows].join('\r\n');
         return;
       }
+      if(target.closest('[data-template-restore-previous]')){
+        const key=`importer:${selectedOrganizationId}`;
+        const priorOrders=orders.filter(order=>order.buyer_organization_id===selectedOrganizationId&&order.seller_channel==='source')
+          .slice().sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
+        const priorByProduct=new Map();
+        for(const order of priorOrders){
+          for(const item of order.items||[]){
+            const productKey=`${order.seller_organization_id}:${item.sku}`;
+            if(!priorByProduct.has(productKey))priorByProduct.set(productKey,item);
+          }
+        }
+        const restored={};
+        for(const product of options.products.filter(item=>item.status==='published'&&item.organization_id!==selectedOrganizationId&&
+          Array.isArray(item.audience_roles)&&item.audience_roles.includes('importer'))){
+          const previous=priorByProduct.get(`${product.organization_id}:${product.sku}`);
+          if(previous)restored[product.id]=Math.min(Number(product.stock_cartons)||0,Number(previous.cartons)||0);
+        }
+        if(!Object.values(restored).some(quantity=>quantity>0)){
+          setNotice(language==='ar'?'لا توجد كميات سابقة متاحة للاستعادة.':'No previous order quantities are available to restore.',true);
+        }else{
+          cart[key]=restored;
+          checkoutKeys[key]=crypto.randomUUID();
+          setNotice(language==='ar'?'تمت استعادة كميات الطلب السابق.':'Previous order quantities restored.');
+        }
+        render();return;
+      }
       const edit=target.closest('[data-template-edit]');
       if(edit){
         const product=options.products.find(p=>p.id===edit.dataset.templateEdit&&p.organization_id===selectedOrganizationId);
@@ -1091,7 +1138,7 @@ export function mountAdminControl(host, options) {
       selectedOrganizationId='';
       selectedOrganizationCountry='';
       activeTab='offers';
-      templateUi={origin:'',category:'',search:'',supplierSearch:'',supplierIndicator:'',supplierStock:'',mode:'compact',distributor:'pricing'};
+      templateUi={origin:'',category:'',search:'',supplierSearch:'',supplierIndicator:'',supplierStock:'',importerSearch:'',importerFilter:'all',importerSort:'sheet',mode:'compact',distributor:'pricing'};
       statusMessage='';
       mountAdminControl(host,options);
       return;
@@ -1246,6 +1293,11 @@ export function mountAdminControl(host, options) {
         if(supplierSearch)templateUi.supplierSearch=supplierSearch.value;
         if(supplierIndicator)templateUi.supplierIndicator=supplierIndicator.value;
         if(supplierStock)templateUi.supplierStock=supplierStock.value;
+        render();return;
+      }
+      const importerSort=event.target.closest('[data-template-importer-sort]');
+      if(importerSort&&selectedRole==='importer'&&activeTab==='market'){
+        templateUi.importerSort=importerSort.value;
         render();return;
       }
       const search=event.target.closest('[data-template-search]');

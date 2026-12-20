@@ -118,6 +118,15 @@ const bisMissingCountryPage=adminTemplate({...base,role:'supplier',organization:
 const bisSupplierWorkspace=adminTemplate({...base,role:'supplier',organization:organizations[0],
   products:[usd],variant:'bis',selectedOrganizationCountry:'KW',adminViews:adminPages,
   activeAdminView:'admin-control-bis'});
+const bisImporterStatus=adminTemplate({...base,role:'importer',organization:organizations[1],
+  products:[product,usd],available:[product,usd],variant:'bis',selectedOrganizationCountry:'KW',
+  adminViews:adminPages,activeAdminView:'admin-control-bis',orders:[],tab:'offers'});
+const bisImporterOrder=adminTemplate({...base,role:'importer',organization:organizations[1],
+  products:[product,usd],available:[product,usd],selected:{p1:3},variant:'bis',
+  selectedOrganizationCountry:'KW',adminViews:adminPages,activeAdminView:'admin-control-bis',
+  supplierOrderMinimums,orders:[{id:'order-1',reference:'PO-1',buyer_organization_id:'importer',
+    seller_organization_id:'supplier',seller_channel:'source',status:'confirmed',created_at:'2026-12-01',
+    items:[{sku:'SKU-1',unit_price:'0.100',currency:'KWD',cartons:2}]}],tab:'market'});
 const diversityshop={...organizations[0],id:'diversityshoptn',name:'diversityshoptn',country_code:'FR'};
 const diversityshopProduct={...product,id:'diversityshop-lot',organization_id:diversityshop.id,
   origin_country:'AR',sales_channel:'source'};
@@ -151,6 +160,30 @@ assert.match(bisPage,/data-admin-view="admin-control-bis"[^>]*aria-current="page
   'the administrator drawer identifies Admin Control Bis as the active page');
 assert.match(bisSupplierWorkspace,/Batch CSV CIF Price Sheet/,
   'the Bis supplier workspace presents the live CSV price sheet');
+assert.match(bisImporterStatus,/Test importer — Status Report/,
+  'the Bis importer status report renders without an undefined countryFlag error');
+assert.match(bisImporterStatus,/Pending Invoices &amp; Days to Pay/,
+  'the Bis importer status report includes its pending-orders section');
+assert.match(bisImporterStatus,/PO Shipment Tracking Status/,
+  'the Bis importer status report includes shipment tracking');
+assert.match(bisImporterStatus,/data-tab="market"/,
+  'the importer can switch from status report to purchase order');
+assert.match(bisImporterOrder,/pinned-summary-box/,
+  'the Bis importer order tab pins a live order summary');
+assert.match(bisImporterOrder,/data-template-importer-search/,
+  'the Bis importer order tab supports product search');
+assert.match(bisImporterOrder,/data-template-importer-sort/,
+  'the Bis importer order tab supports product sorting');
+assert.match(bisImporterOrder,/data-template-importer-filter="repeated"/,
+  'the Bis importer order tab filters products repeated in saved orders');
+assert.match(bisImporterOrder,/Price changed since last order/,
+  'the Bis importer order tab compares live prices with recorded purchase prices');
+assert.match(bisImporterOrder,/Supplier MOQ Progress/,
+  'the Bis importer order tab uses configured supplier carton minimums');
+assert.match(bisImporterOrder,/KWD 0\.315/,
+  'the Bis importer PO summary totals items in their original currency');
+assert.match(bisImporterOrder,/data-checkout/,
+  'the Bis importer PO draft can be submitted through the live checkout');
 assert.match(bisSupplierWorkspace,/data-template-csv-sample/,
   'the Bis supplier workspace offers a sample CIF CSV batch');
 assert.match(bisSupplierWorkspace,/data-template-price="p2"/,

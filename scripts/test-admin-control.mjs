@@ -219,6 +219,26 @@ assert.match(host.innerHTML,/data-tab="orders" aria-current="page"/,
   'a confirmed order opens the represented organization orders');
 
 resetAdminControl();
+mountAdminControl(host,{...options,template:true,variant:'bis',adminViews:[],activeAdminView:'admin-control-bis'});
+await click({'[data-role]':{dataset:{role:'importer'}}});
+await click({'[data-organization-country]':{dataset:{organizationCountry:'KW'}}});
+await click({'[data-organization]':{dataset:{organization:'importer-a'}}});
+await click({'[data-tab]':{dataset:{tab:'market'}}});
+assert.match(host.innerHTML,/data-template-importer-search/,
+  'the BIS importer order screen mounts its searchable live catalog');
+assert.match(host.innerHTML,/data-template-importer-filter="in-po"/,
+  'the BIS importer exposes live PO filters');
+await host.listeners.input({target:{value:'Pears',selectionStart:5,closest(selector){
+  return selector==='[data-template-importer-search]'?this:null;
+}}});
+assert.match(host.innerHTML,/value="Pears"/,
+  'typing in the BIS importer catalog preserves search state while rerendering');
+assert.match(host.innerHTML,/Pears/);
+await click({'[data-template-importer-filter]':{dataset:{templateImporterFilter:'in-po'}}});
+assert.match(host.innerHTML,/class="filter-tab-btn font-mono-tabular is-active" data-template-importer-filter="in-po"/);
+console.log('PASS: BIS importer Order & PO live catalog search and filters.');
+
+resetAdminControl();
 mountAdminControl(host,{...options,language:'ar'});
 assert.match(host.innerHTML,/<section class="admin-control-shell" lang="ar" dir="rtl">/);
 assert.equal((host.innerHTML.match(/data-role="/g)||[]).length,4,
